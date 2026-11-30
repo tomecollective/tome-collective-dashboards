@@ -53,6 +53,8 @@ The Tome Sports daily template carries the same split under Today's leans: three
 
 `/api/lines/market` pulls sportsbookreview's public odds page for a date: opening and current lines from eight books (DraftKings first, then FanDuel, BetMGM…), public pick percentages, and finals. Days are cached in KV (finished days forever). The projection call uses it automatically when you don't pass `lines`, and `/api/lines/trends` builds last-ten ATS and O/U from it. Run the backfill once per league so trends have history: `POST /api/lines/market/backfill?league=wnba&from=2026-08-01&to=2026-08-20` (20 days per call; the response gives `next_from`). A nightly cron caches yesterday and today so closing lines fill in on their own.
 
+The nightly pass reads each market day once, shortly after the last game. A late game (Monday night football) may not show its final by then, so every hourly run also re-pulls any day from the last 10 that carries a logged card and is not yet all final. `POST /api/lines/market/refresh?days=N` (admin) runs the same check on demand over a longer window.
+
 ## Daily flow
 
 **Preview (morning).** Call `/api/lines/projection?league=wnba&date=YYYY-MM-DD&lines=[...]&adjust=...` with the DraftKings numbers for each game (`{"game_id":..,"spread_home":-6.5,"total":177.5}`; spreads always quoted for the home team). Print, per game: the projection, the market, the edge, and the lean or no lean. When you override the model (you know something it doesn't), say so in the article and log the pick with `override: true`.
