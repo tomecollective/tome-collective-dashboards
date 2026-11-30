@@ -462,7 +462,7 @@ projections upload lands in, and whether the Historic tools are shown. -->
 <div class="tbl-scroll">
 <table class="admin-table">
 <thead>
-<tr><th>Day</th><th>Date</th><th>Games</th><th>Objectives</th><th>Simulated</th></tr>
+<tr><th>Slate</th><th>Date</th><th>Teams</th><th>Players</th><th>On the site</th></tr>
 </thead>
 <tbody id="admin-historic-body"></tbody>
 </table>
@@ -1708,6 +1708,7 @@ function syncFdHistoricUI() {
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       setStatus("hist-opt-status", `Saved ${data.players} players and ${data.slates} slate(s), updated ${data.updated || "n/a"}.`, true);
       hxDataPromise = null; hx.loaded = false; fullDataByLeague.HISTORIC = null; // reload next time the tabs open
+      loadHistoricStatus();
     } catch (err) { setStatus("hist-opt-status", `Upload failed: ${err.message}`, false); }
   });
 })();
@@ -2809,29 +2810,32 @@ document.getElementById("inv-btn").addEventListener("click", async () => {
 });
 
 // -- Admin: NBA Historic --------------------------------------------------------
+// Admin table: the Historic slates the site is serving, straight from the uploaded
+// optimizer dataset (the same data the Historic tab reads). The older simulated
+// season (seeded schedule + objectives) no longer drives anything users see.
 async function loadHistoricStatus() {
   const tbody = document.getElementById("admin-historic-body");
   const statusEl = document.getElementById("admin-historic-status");
   tbody.innerHTML = `<tr><td colspan="5">Loading...</td></tr>`;
   try {
-    const res = await apiGet(HISTORIC_STATUS_URL);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-    const simulated = new Set(data.simulatedDays || []);
-    const objByDay = new Map((data.objectives || []).map((o) => [o.day, o]));
-    const rows = (data.scheduleDates || []).map((s) => {
-      const o = objByDay.get(s.day);
-      const objText = o ? o.objectives.map((x) => `${x.type} (${x.dailyTeamTarget})`).join(" + ") : "--";
-      const isCurrent = s.day === data.currentDay;
-      return `<tr${isCurrent ? ' style="color:var(--gold);"' : ""}><td>Day ${s.day}${isCurrent ? " (current)" : ""}</td><td>${s.date || o?.date || "--"}</td><td>${s.games}</td><td>${objText}</td><td>${simulated.has(s.day) ? "yes" : "--"}</td></tr>`;
+    const D = await loadHistoricOptData(true);
+    const shown = new Set(hxVisibleSlates(D.slates));
+    const today = hxTodayET();
+    const rows = D.slates.map((sl, i) => {
+      const date = sl.date || sl.label || "--";
+      const live = shown.has(i);
+      const isToday = sl.date === today;
+      const teams = (sl.teams || []).join(", ");
+      const where = live ? (isToday ? "Yes (today)" : "Yes") : "No (past)";
+      return `<tr${isToday ? ' style="color:var(--gold);"' : ""}><td>${i + 1}${isToday ? " (today)" : ""}</td><td>${hxEsc(date)}</td><td title="${hxEsc(teams)}">${(sl.teams || []).length} teams</td><td>${(sl.players || []).length}</td><td>${where}</td></tr>`;
     });
-    tbody.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="5">No Historic schedule seeded yet.</td></tr>`;
-    const rpText = data.rpPlayersLoaded
-      ? ` · RP prices: ${data.rpPlayersLoaded} loaded, ${data.rpMatchedToActive}/${data.activePlayers} active players matched`
-      : " · RP prices: none uploaded yet";
-    statusEl.textContent = `Current day ${data.currentDay} · ${data.activePlayers} active of ${data.playersLoaded} players · ${data.scheduleDays} schedule days · ${data.objectivesDays} objective days · ${simulated.size} day(s) simulated${rpText}. ${HISTORIC_ENABLED ? "Public Historic tab is ON." : "Public Historic tab is OFF (HISTORIC_ENABLED in index.html)."}`;
+    tbody.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="5">No optimizer data uploaded yet.</td></tr>`;
+    const first = D.slates[0] && (D.slates[0].date || D.slates[0].label);
+    const last = D.slates.length && (D.slates[D.slates.length - 1].date || D.slates[D.slates.length - 1].label);
+    const withRP = D.players.filter((p) => typeof p.rp === "number").length;
+    statusEl.textContent = `Optimizer data updated ${D.updated || "n/a"} · scoring ${D.scoring || "default"} · ${D.slates.length} slate(s)${first ? ` (${first} to ${last})` : ""} · ${D.players.length} players, ${withRP} with a Roster Point price · budget ${D.budget ?? "?"} RP, lineup of ${D.lineup ?? "?"}. Slates dated before today (ET) are hidden on the site.`;
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" style="color:#f87171;">Failed to load Historic status: ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" style="color:#f87171;">Failed to load Historic slates: ${hxEsc(err.message)}</td></tr>`;
     statusEl.textContent = "";
   }
 }
