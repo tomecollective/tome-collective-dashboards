@@ -4,6 +4,8 @@
     python build_historic_run.py > historic-optimizer-data.json
     python build_historic_run.py --dataset current.json > historic-optimizer-data.json   (offline: use a saved dataset)
     python build_historic_run.py --run-id run-fb-historic-2026-11-30-v2                  (a specific run; default = newest)
+    python build_historic_run.py --dataset current.json --schedule run4-schedule.json   (slates from a date -> teams file
+                                                                                         instead of Top Shot's page)
 
 Why: the Historic tab shows the slates in the optimizer dataset. build_historic_day.py makes ONE slate from the
 roster-builder paste; this makes every day of a run at once, so a new run's tabs exist before it starts.
@@ -103,7 +105,7 @@ def parse_schedule(html):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset"); ap.add_argument("--run-id"); ap.add_argument("--page-file")
+    ap.add_argument("--dataset"); ap.add_argument("--run-id"); ap.add_argument("--page-file"); ap.add_argument("--schedule")
     a = ap.parse_args()
 
     if a.dataset:
@@ -114,16 +116,33 @@ def main():
         req = urllib.request.Request(f"{WORKER}/api/fastbreak/historic/optimizer", headers={"X-Tome-Sub": sub, "User-Agent": UA})
         D = json.load(urllib.request.urlopen(req, timeout=90))
 
-    html = open(a.page_file, encoding="utf-8").read() if a.page_file else urllib.request.urlopen(urllib.request.Request(PAGE, headers={"User-Agent": UA}), timeout=90).read().decode("utf-8", "replace")
-    contests = parse_schedule(html)
-    if not contests: sys.exit("no Historic contests found on Top Shot's page (layout changed?)")
-    run = a.run_id or max(contests, key=lambda c: c["lock"] or 0)["run"]
-    contests = [c for c in contests if c["run"] == run]
-    if not contests: sys.exit(f"run {run} not found on the page")
+    sched = None
+    if a.schedule:
+        sched = json.load(open(a.schedule, encoding="utf-8"))["dates"]
+        run, contests = a.schedule, []
+    else:
+        html = open(a.page_file, encoding="utf-8").read() if a.page_file else urllib.request.urlopen(urllib.request.Request(PAGE, headers={"User-Agent": UA}), timeout=90).read().decode("utf-8", "replace")
+        contests = parse_schedule(html)
+        if not contests: sys.exit("no Historic contests found on Top Shot's page (layout changed?)")
+        run = a.run_id or max(contests, key=lambda c: c["lock"] or 0)["run"]
+        contests = [c for c in contests if c["run"] == run]
+        if not contests: sys.exit(f"run {run} not found on the page")
 
     by_team = {}
     for p in D["players"]: by_team.setdefault(p.get("t", ""), []).append(p["n"])
     slates, problems = [], []
+    if sched is not None:
+        for date, teams in sorted(sched.items()):
+            if not teams:
+                problems.append(f"{date}: no teams listed, so no slate was built for it")
+                continue
+            teams = sorted(set(teams))
+            pool = []
+            for t in teams:
+                if not by_team.get(t): problems.append(f"{date}: no players in the dataset for {t}")
+                pool += by_team.get(t, [])
+            d = datetime.strptime(date, "%Y-%m-%d")
+            slates.append({"label": f"{d.strftime('%a')}, {d.strftime('%b')} {d.day}", "date": date, "teams": teams, "players": pool})
     for c in contests:
         teams = []
         for pair in c["games"]:
