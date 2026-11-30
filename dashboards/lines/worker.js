@@ -16,6 +16,7 @@
 //   GET  /api/lines/market?league=wnba&date=YYYY-MM-DD      open/current lines, public %, finals (sportsbookreview, cached in KV)
 //   GET  /api/lines/trends?league=wnba&date=YYYY-MM-DD&n=10 last-N ATS and O/U per team against the closing number
 //   POST /api/lines/market/backfill?league=wnba&from=&to=   (admin) cache up to 20 past market days per call
+//   POST /api/lines/market/refresh[?days=10]   (admin) re-pull recent market days that carry a card and are not yet all final (also runs hourly)
 //   POST /api/lines/ingest[?hours=48]   (admin) read published previews from Beehiiv and log any card not yet on the ledger
 //   GET  /api/lines/ingest/status       last ingest run: posts read, cards logged, cards that did not parse (metadata only)
 //
@@ -178,6 +179,24 @@ async function fetchMarket(env, league, date) {
   const rec = { league, date, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
   await env.LINES_KV.put(key, JSON.stringify(rec));
   return rec;
+}
+// Re-pull any recent market day that carries a logged card and is not yet all final. The nightly pass reads each day once,
+// about an hour after a Monday night game ends, when sportsbookreview may not show the final yet; without this the day is
+// never read again and the card stays ungraded. Days already all final cost one KV read and no fetch.
+async function refreshPendingMarkets(env, days = 10) {
+  const today = new Date().toISOString().slice(0, 10);
+  const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const out = [];
+  for (const league of Object.keys(SBR)) {
+    const picks = await loadPicks(env, league);
+    const dates = [...new Set(picks.filter((p) => !p.void && p.date && p.date >= since && p.date <= today).map((p) => p.date))].sort();
+    for (const d of dates) {
+      const cached = await env.LINES_KV.get(`market:${league}:${d}`, "json");
+      if (cached?.all_final) continue;
+      try { const r = await fetchMarket(env, league, d); out.push({ league, date: d, games: r.games.length, all_final: r.all_final }); } catch (e) { out.push({ league, date: d, error: e.message }); }
+    }
+  }
+  return out;
 }
 function dateRange(from, to) { const out = []; for (let d = new Date(from + "T00:00:00Z"); d <= new Date(to + "T00:00:00Z"); d = new Date(d.getTime() + 864e5)) out.push(d.toISOString().slice(0, 10)); return out; }
 // Last-N trends against the closing number, per team, from cached market days before `date`.
@@ -914,6 +933,8 @@ export default {
     }
     // Every cron, including the nightly one: pick up previews published since the last pass.
     try { await runIngest(env, 48); } catch (e) { await env.LINES_KV.put("ingest:last", JSON.stringify({ at: new Date().toISOString(), error: e.message })); }
+    // Finals for cards the nightly pass read too early (late games), so the ledger and the mirror below see them graded.
+    try { await refreshPendingMarkets(env); } catch (e) { /* the next hourly run retries */ }
     // Then copy today's numbers into D1 for the drafting routines (after ingest, so new cards are graded).
     if (env.ROUTINE_DB) { try { await mirrorToD1(env); } catch (e) { await env.LINES_KV.put("d1mirror:last", JSON.stringify({ at: new Date().toISOString(), error: e.message })); } }
   },
@@ -938,6 +959,7 @@ export default {
       if (url.pathname === "/api/lines/record/summary") return await handleRecordSummary(url, env);
       if (url.pathname === "/api/lines/market") return await handleMarket(url, env);
       if (url.pathname === "/api/lines/trends") return await handleTrends(url, env);
+      if (url.pathname === "/api/lines/market/refresh" && request.method === "POST") return isAdmin(request, env) ? json({ refreshed: await refreshPendingMarkets(env, Math.min(400, parseInt(url.searchParams.get("days") || "10", 10) || 10)) }) : json({ error: "unauthorized" }, 401);
       if (url.pathname === "/api/lines/market/backfill" && request.method === "POST") return isAdmin(request, env) ? await handleBackfill(url, env) : json({ error: "unauthorized" }, 401);
       if (url.pathname === "/api/lines/pick" && request.method === "POST") return isAdmin(request, env) ? await handlePick(request, env) : json({ error: "unauthorized" }, 401);
       if (url.pathname === "/api/lines/close" && request.method === "POST") return isAdmin(request, env) ? await handleClose(request, env) : json({ error: "unauthorized" }, 401);
