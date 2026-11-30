@@ -167,12 +167,12 @@ assert.equal(T.isWithinRun("NBA", "2026-11-03"), false);
 assert.equal(T.isWithinRun("NBA", "2026-11-16"), true, "Run 3 starts Nov 16");
 assert.equal(T.isWithinRun("NBA", "2026-11-26"), false, "Thanksgiving off day is not in Run 3");
 assert.equal(T.dayNumberForDate("NBA", "2026-11-30"), 1, "Run 4 opens Nov 30");
-assert.equal(T.dayNumberForDate("NBA", "2026-12-03"), 4);
-assert.equal(T.dayNumberForDate("NBA", "2026-12-04"), null, "no games Dec 4-11");
-assert.equal(T.isWithinRun("NBA", "2026-12-11"), false);
-assert.equal(T.dayNumberForDate("NBA", "2026-12-12"), 5, "Run 4 resumes Dec 12");
-assert.equal(T.dayNumberForDate("NBA", "2026-12-16"), 9, "Run 4 ends Dec 16 on day 9");
-assert.equal(T.isWithinRun("NBA", "2026-12-17"), true, "Run 5 starts Dec 17");
+assert.equal(T.dayNumberForDate("NBA", "2026-12-08"), 9);
+assert.equal(T.dayNumberForDate("NBA", "2026-12-09"), null, "no games Dec 9");
+assert.equal(T.isWithinRun("NBA", "2026-12-09"), false);
+assert.equal(T.dayNumberForDate("NBA", "2026-12-10"), 10, "Run 4 resumes Dec 10");
+assert.equal(T.dayNumberForDate("NBA", "2026-12-13"), 13, "Run 4 ends Dec 13 on day 13");
+assert.equal(T.isWithinRun("NBA", "2026-12-14"), true, "Run 5 starts Dec 14");
 assert.equal(T.isSeasonActive("NBA", "2026-09-04"), false);
 assert.equal(T.isSeasonActive("WNBA", "2026-09-04"), true);
 assert.equal(T.LEAGUES.NBA.status({ status: "Final", status_state: "final" }), "post");
@@ -369,7 +369,7 @@ function countSince(mark) {
   assert.match(body.NBA.runStart, /^2026-\d\d-\d\d$/, "current NBA run has a start date (which run it is depends on today)");
   assert.equal(body.WNBA.runEnd, "2026-10-31");
   assert.equal(body.WNBA.runLength, 7);
-  assert.ok(body.NBA.runLength >= 9 && body.NBA.runLength <= 14, "NBA runs are 9-14 game days (Run 4 has an 8-day gap)");
+  assert.ok(body.NBA.runLength >= 13 && body.NBA.runLength <= 14, "NBA runs are 13-14 game days");
 
   res = await worker.fetch(new Request("https://x/api/fastbreak/objectives/day", { method: "POST", body: JSON.stringify({ league: "nba", date: NBA_DATE, mode: "Classic", objectives: [{ stat: "AST", dailyTeamTarget: 25 }] }) }), env);
   assert.equal(res.status, 401, "admin token required");
