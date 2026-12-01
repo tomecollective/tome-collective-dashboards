@@ -1,0 +1,22 @@
+[
+ {
+  "league": "nba",
+  "game_id": "2026-11-30-NOP-SAC",
+  "date": "2026-11-30",
+  "home": "SAC",
+  "away": "NOP",
+  "home_nick": "kings",
+  "away_nick": "pelicans",
+  "postseason": false,
+  "side": "AWAY",
+  "spread_home_at_pick": 1.5,
+  "total_side": "UNDER",
+  "total_at_pick": 232.5,
+  "side_tier": "COIN FLIP",
+  "total_tier": "COIN FLIP",
+  "access": "intel",
+  "source_post_id": "post_12716a73-7ef7-4910-8de7-4cee7d828a4e",
+  "fmt": "block",
+  "lean_text": "NOP -1.5"
+ }
+]
