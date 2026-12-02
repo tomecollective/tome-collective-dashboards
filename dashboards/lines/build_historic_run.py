@@ -6,6 +6,11 @@
     python build_historic_run.py --run-id run-fb-historic-2026-11-30-v2                  (a specific run; default = newest)
     python build_historic_run.py --dataset current.json --schedule run4-schedule.json   (slates from a date -> teams file
                                                                                          instead of Top Shot's page)
+    ... --replace                                                                        (old behaviour: drop every existing slate)
+
+MERGE (default): slates already in the dataset are kept exactly as they are -- in particular the day-by-day slates built from
+the roster paste, whose pools are the players actually listed on Top Shot. Only dates the dataset has no slate for are added
+(pool = every legend on the teams playing). Nothing is removed, so this is safe to run after the daily upload and before it.
 
 Why: the Historic tab shows the slates in the optimizer dataset. build_historic_day.py makes ONE slate from the
 roster-builder paste; this makes every day of a run at once, so a new run's tabs exist before it starts.
@@ -105,7 +110,7 @@ def parse_schedule(html):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset"); ap.add_argument("--run-id"); ap.add_argument("--page-file"); ap.add_argument("--schedule")
+    ap.add_argument("--dataset"); ap.add_argument("--run-id"); ap.add_argument("--page-file"); ap.add_argument("--schedule"); ap.add_argument("--replace", action="store_true")
     a = ap.parse_args()
 
     if a.dataset:
@@ -159,12 +164,21 @@ def main():
         label = f"{d.strftime('%a')}, {d.strftime('%b')} {d.day}"  # same style as the existing slates, e.g. "Mon, Nov 16"
         slates.append({"label": label, "date": date, "teams": sorted(teams), "players": pool})
 
-    D["slates"] = slates
+    if not a.replace:
+        have = {s.get("date"): s for s in D.get("slates", []) if s.get("date")}
+        kept = [s for s in D.get("slates", [])]
+        added = [s for s in slates if s["date"] not in have]
+        skipped = [s["date"] for s in slates if s["date"] in have]
+        D["slates"] = sorted(kept + added, key=lambda s: (s.get("date") or "9999", s.get("label") or ""))
+        if skipped: sys.stderr.write("kept existing slate for: " + ", ".join(skipped) + "\n")
+        slates = added
+    else:
+        D["slates"] = slates
     D["updated"] = to_et(int(datetime.now(timezone.utc).timestamp())).strftime("%Y-%m-%d")
     D.pop("_prepared", None); D.pop("shift", None)
     for p in D["players"]:
         for k in ("mean", "blend", "n_games"): p.pop(k, None)
-    sys.stderr.write(f"run {run}: {len(slates)} slate(s)\n")
+    sys.stderr.write(f"run {run}: {len(slates)} slate(s) {'built' if a.replace else 'added'}; dataset now has {len(D['slates'])}\n")
     for s in slates: sys.stderr.write(f"  {s['date']}  {len(s['teams'])} teams  {len(s['players'])} players\n")
     for pr in problems: sys.stderr.write("WARNING: " + pr + "\n")
     json.dump(D, sys.stdout, indent=1)

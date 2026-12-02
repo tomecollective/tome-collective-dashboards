@@ -1216,6 +1216,17 @@ function hxSaveDisc() { try { localStorage.setItem(HX_LS, JSON.stringify(hx.disc
 function hxTodayET() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
+// Tab label "Day N - Mon D", the same as Classic and Pro: N is the date's slot in the run's
+// game-day list (off days have no slot), so Historic and Classic always agree. A slate with no
+// date, or a date outside every run, keeps the label it was uploaded with.
+function hxDayLabel(s) {
+  if (!s || !s.date) return (s && s.label) || "";
+  const run = runForDateClient("NBA", s.date);
+  const n = run && run.runDates ? run.runDates.indexOf(s.date) + 1 : 0;
+  if (!n) return s.label || s.date;
+  const md = new Date(`${s.date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  return `Day ${n} - ${md}`;
+}
 function hxVisibleSlates(slates) {
   const today = hxTodayET();
   if (!slates.every((s) => s.date)) return slates.map((s, i) => i);
@@ -1406,7 +1417,7 @@ function hxRender() {
   document.getElementById("hx-players").style.display = hx.sub === "players" ? "" : "none";
   document.querySelectorAll("#hx-sub-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.hxsub === hx.sub));
   const days = document.getElementById("hx-days");
-  days.innerHTML = hxVisibleSlates(D.slates).map((i) => { const s = D.slates[i]; return `<button class="run-day-btn${i === hx.slateIdx ? " active" : ""}" data-i="${i}">${hxEsc(s.label)}</button>`; }).join("");
+  days.innerHTML = hxVisibleSlates(D.slates).map((i) => { const s = D.slates[i]; return `<button class="run-day-btn${i === hx.slateIdx ? " active" : ""}" data-i="${i}">${hxEsc(hxDayLabel(s))}</button>`; }).join("");
   document.getElementById("hx-rating").value = hx.rating;
   if (hx.sub === "slate") {
     document.getElementById("hx-teams").innerHTML = slate.teams.map((t) => `<div class="game-tile"><div class="matchup">${hxEsc(t)}</div></div>`).join("");
