@@ -1869,7 +1869,7 @@ function proEligibilityQuery(league, pro) {
   if (pro.badge) qs.set("badge", pro.badge);
   if (pro.season) qs.set("season", pro.season);
   qs.set("league", league);
-  qs.set("nv", "2"); // name-normalizer version: bump to refetch every cached answer after a matching change
+  qs.set("nv", "3"); // name-normalizer version: bump to refetch every cached answer after a matching change
   return qs.toString();
 }
 

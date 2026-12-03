@@ -595,7 +595,7 @@ async function handleEligible(request, env, url) {
   }
 
   const kv = env.TOPSHOT_KV;
-  const cacheKey = eligCacheKey(q);
+  const cacheKey = eligCacheKey(q) + "#g" + ((await kv.get("elig:gen")) || "");
   const cached = await kv.get(cacheKey);
   if (cached && url.searchParams.get("fresh") !== "1") return new Response(cached, { headers: { "Content-Type": "application/json" } });
 
@@ -733,7 +733,23 @@ async function runSetSweepRange(env, fromID, toID) {
     added++;
   }
   await kv.put("sets:inventory", JSON.stringify(inventory));
+  // Eligibility answers are cached per query; a changed inventory makes them stale.
+  if (added) await kv.put("elig:gen", String(Date.now()));
   return { from: fromID, to: toID, setsAdded: added, flowCalls: calls, inventorySets: Object.keys(inventory).length, stoppedEarly: calls >= 44 };
+}
+
+// Picks up sets released since the last sweep (a new season's Rookie Debut, etc.)
+// and re-reads recent sets that were empty when swept (announced, not minted yet).
+// Runs from its own cron so it never competes with the index pass for subrequests.
+async function autoSweepNewSets(env) {
+  const raw = await env.TOPSHOT_KV.get("sets:inventory");
+  const inv = raw ? JSON.parse(raw) : {};
+  const ids = Object.keys(inv).map(Number);
+  const maxID = ids.length ? Math.max(...ids) : 0;
+  if (!maxID) return null;
+  const empty = ids.filter((id) => id > maxID - 30 && !Object.keys(inv[id].circulationByPlay || {}).length).sort((a, b) => a - b);
+  const from = empty.length ? empty[0] : maxID + 1;
+  return runSetSweepRange(env, from, maxID + 8);
 }
 
 // Edge gate for reader-facing routes (collection view). Same rules as the Fast
@@ -775,8 +791,13 @@ function withCors(response) {
   headers.set("Access-Control-Allow-Headers", "Content-Type, X-Tome-Key, X-Tome-Sub, X-Admin-Token");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
+var SET_SWEEP_CRON = "2-52/10 * * * *";
 export default {
   async scheduled(event, env, ctx) {
+    if (event.cron === SET_SWEEP_CRON) {
+      ctx.waitUntil(autoSweepNewSets(env).catch((err) => console.log("set sweep failed", String(err).slice(0, 200))));
+      return;
+    }
     ctx.waitUntil((async () => {
       const result = await runIndexPass(env);
       await updateEditionsSnapshot(env, result.touched);

@@ -12,7 +12,7 @@ service = "tome-proxy"
 environment = "production"
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["*/5 * * * *", "2-52/10 * * * *"]
 
 [observability.logs]
 enabled = true
