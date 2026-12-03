@@ -2823,8 +2823,21 @@ export default {
         const body = await request.json();
         const problem = validateHistoricOptimizer(body);
         if (problem) return json({ error: problem }, 400);
+        // A daily upload usually carries only the next day or two. Keep the dated
+        // slates already stored for other days (later days built for the whole
+        // run) instead of wiping them; ?replace=1 uploads exactly what was sent.
+        let kept = 0;
+        if (url.searchParams.get("replace") !== "1") {
+          const existing = await loadJSON(env, HISTORIC_OPTIMIZER_KEY);
+          const have = new Set(body.slates.map((x) => x && x.date).filter(Boolean));
+          const extra = ((existing && existing.slates) || []).filter((x) => x && x.date && !have.has(x.date));
+          if (extra.length) {
+            kept = extra.length;
+            body.slates = [...body.slates, ...extra].sort((x, y) => String(x.date || "").localeCompare(String(y.date || "")));
+          }
+        }
         await saveJSON(env, HISTORIC_OPTIMIZER_KEY, body);
-        return json({ ok: true, players: body.players.length, slates: body.slates.length, updated: body.updated || null });
+        return json({ ok: true, players: body.players.length, slates: body.slates.length, keptExistingSlates: kept, updated: body.updated || null });
       } catch (err) {
         return json({ error: err.message }, 400);
       }
