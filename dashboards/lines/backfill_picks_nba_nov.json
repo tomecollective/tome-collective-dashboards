@@ -1,6 +1,26 @@
 [
  {
   "league": "nba",
+  "game_id": "2026-11-17-POR-MIN",
+  "date": "2026-11-17",
+  "home": "MIN",
+  "away": "POR",
+  "home_nick": "timberwolves",
+  "away_nick": "blazers",
+  "postseason": false,
+  "side": "HOME",
+  "spread_home_at_pick": -2.5,
+  "total_side": "UNDER",
+  "total_at_pick": 226.5,
+  "side_tier": "COIN FLIP",
+  "total_tier": "LEAN",
+  "access": "intel",
+  "source_post_id": "post_3feb191f-9a4d-48f1-85a2-a6aa62de5075",
+  "fmt": "block",
+  "lean_text": "MIN -2.5"
+ },
+ {
+  "league": "nba",
   "game_id": "2026-11-30-NOP-SAC",
   "date": "2026-11-30",
   "home": "SAC",
