@@ -268,3 +268,22 @@ actually large enough to matter.
   hard API limit) cap how much a single cron tick processes - if there's ever
   a backlog, the checkpoint just picks up where it left off on the next tick
 - `SALES_HISTORY_CAP` (20) controls the discount-to-market baseline window
+
+## Pro-night set re-reads (Dec 2026)
+
+The set-sweep cron (`2-52/10 * * * *`) used to look only at new or empty
+sets near the top of the setID range, so a Moment minted later into an
+older set (a rookie's first Origins Moment, say) never reached
+`sets:inventory`, and Fast Break Pro left that player out.
+
+- Every `/api/topshot/eligible` call for named sets (or `rookie_debut`)
+  records the matched setIDs in `sets:watch` for 3 days. The cron re-reads
+  up to 12 watched sets per tick (one Flow call each) before the new-set
+  sweep, so new mints show up within about 10 minutes.
+- `elig:gen` now bumps only when a set actually gains or loses plays.
+- `GET /api/topshot/eligible/gen` (X-Tome-Internal) returns the current
+  generation; tome-fastbreak-refresh checks it every 10 minutes and refetches
+  a cached Pro answer when it changes.
+- `POST /admin/sweep-sets-by-name?sets=Origins` (X-Admin-Token) re-reads
+  every set with that exact name, no setID lookup needed.
+- Test: `node dashboards/topshot/worker/_set_watch_test.mjs`
