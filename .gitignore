@@ -13,5 +13,7 @@ dashboards/tcg/worker/_index.test-copy.mjs
 dashboards/tcg/worker/_index.health-copy.mjs
 
 # Pre-change snapshots kept beside the file while a migration is in flight.
-*.before-health
-*.before-wide
+# Any pre-change snapshot kept beside a file during a migration. Matched by
+# prefix rather than by listing each suffix: the last version listed
+# .before-health and .before-wide, and then .before-floor got committed.
+*.before-*
