@@ -1812,6 +1812,11 @@ const PRO_ELIG_PREFIX = "fastbreak:proelig:";
 const PRO_ELIG_FRESH_MS = 6 * 60 * 60 * 1000;
 const PRO_ELIG_RETRY_MS = 15 * 60 * 1000;
 const PRO_ELIG_KEEP_VERIFIED_MS = 24 * 60 * 60 * 1000; // a failed refresh never downgrades a verified answer younger than this
+// A verified answer is still reused for 6h, but every 10 min we ask
+// tome-topshot for its eligibility generation (one KV read there). When the
+// index gained Moments since the answer was fetched -- a new mint in one of
+// tonight's sets -- the answer is refetched right away instead of hours later.
+const PRO_ELIG_GEN_CHECK_MS = 10 * 60 * 1000;
 
 function parseProSets(v) {
   const list = Array.isArray(v) ? v : String(v || "").split(/,|\s+or\s+|\s+and\s+/i);
@@ -1897,9 +1902,26 @@ async function fetchProEligibility(env, qs, pro) {
       index: players,
       count: players.length,
       indexedAt: b.indexedAt || null,
+      gen: b.gen ?? null,
     };
   } catch (err) {
     return { status: "unverified", reason: `Top Shot index call failed: ${err.message}`.slice(0, 160) };
+  }
+}
+
+// tome-topshot's eligibility generation, or null when it can't be read.
+async function fetchEligGen(env) {
+  if (!env.TOME_INTERNAL_TOKEN) return null;
+  const init = { headers: { "X-Tome-Internal": env.TOME_INTERNAL_TOKEN } };
+  try {
+    let res = null;
+    if (env.TOPSHOT) res = await env.TOPSHOT.fetch("https://internal/api/topshot/eligible/gen", init);
+    else if (env.TOPSHOT_URL) res = await fetch(`${String(env.TOPSHOT_URL).replace(/\/$/, "")}/api/topshot/eligible/gen`, init);
+    if (!res || !res.ok) return null;
+    const b = await res.json();
+    return typeof b.gen === "string" ? b.gen : null;
+  } catch {
+    return null;
   }
 }
 
@@ -1913,10 +1935,27 @@ async function loadProEligibility(env, league, date, schedule, { allowFetch = tr
   const cached = await loadJSON(env, key);
   const sameQuery = cached && cached.query === qs;
   const age = sameQuery ? Date.now() - (cached.fetchedAt || 0) : Infinity;
-  if (sameQuery && age < (cached.status === "verified" ? PRO_ELIG_FRESH_MS : PRO_ELIG_RETRY_MS)) return { ...cached, pro };
+  let indexChanged = false;
+  if (sameQuery && age < (cached.status === "verified" ? PRO_ELIG_FRESH_MS : PRO_ELIG_RETRY_MS)) {
+    const sinceCheck = Date.now() - (cached.genCheckedAt || cached.fetchedAt || 0);
+    if (!allowFetch || cached.status !== "verified" || sinceCheck < PRO_ELIG_GEN_CHECK_MS) return { ...cached, pro };
+    const gen = await fetchEligGen(env);
+    // gen null = the index couldn't say (older tome-topshot, or a failed call):
+    // keep the cached answer. A record saved before gen existed has gen
+    // undefined, so the first check after deploy refetches once.
+    if (gen == null || gen === cached.gen) {
+      const kept = { ...cached, genCheckedAt: Date.now() };
+      await saveJSON(env, key, kept);
+      return { ...kept, pro };
+    }
+    indexChanged = true;
+  }
   if (!allowFetch) return sameQuery ? { ...cached, pro } : { status: "unverified", reason: "eligibility not fetched yet", pro };
   const rec = await fetchProEligibility(env, qs, pro);
   if (rec.status !== "verified" && sameQuery && cached.status === "verified" && age < PRO_ELIG_KEEP_VERIFIED_MS) {
+    // Don't keep re-asking every tick when the index moved but the refetch
+    // failed; the normal retry window applies.
+    if (indexChanged) await saveJSON(env, key, { ...cached, genCheckedAt: Date.now() });
     return { ...cached, pro };
   }
   const stored = { ...rec, query: qs, fetchedAt: Date.now() };
@@ -2667,6 +2706,24 @@ export default {
       }
     }
 
+    // Admin: drop a day's cached Pro-night eligibility and fetch it again now
+    // (e.g. after re-sweeping a set in tome-topshot).
+    //   POST /api/fastbreak/proelig/refresh  {"league":"NBA","date":"YYYY-MM-DD"}
+    if (url.pathname === "/api/fastbreak/proelig/refresh" && request.method === "POST") {
+      if (!checkAdminToken(request, env)) return unauthorized();
+      try {
+        const body = await request.json();
+        const league = (body.league || DEFAULT_LEAGUE).toUpperCase();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(body.date || "")) throw new Error("date must be YYYY-MM-DD");
+        await env.FASTBREAK_KV.delete(`${PRO_ELIG_PREFIX}${league}:${body.date}`);
+        const rec = await loadProEligibility(env, league, body.date, await loadObjectivesSchedule(env));
+        if (!rec) return json({ ok: true, league, date: body.date, note: "no Pro sets or badge set for this day" });
+        return json({ ok: true, league, date: body.date, status: rec.status, reason: rec.reason || null, count: rec.count ?? null, sets: rec.pro?.sets || [], season: rec.pro?.season || null });
+      } catch (err) {
+        return json({ error: err.message }, 400);
+      }
+    }
+
     // Admin: force a day's snapshot to rebuild on the next load (e.g. after
     // changing a day's objectives from non-PITP to PITP, or a roster move).
     if (url.pathname === "/api/fastbreak/day/invalidate" && request.method === "POST") {
@@ -2970,6 +3027,8 @@ export const __testables__ = {
   normalizeProConfig,
   proConfigForDate,
   proEligibilityQuery,
+  loadProEligibility,
+  PRO_ELIG_PREFIX,
   LEAGUES,
   SUPPORTED_LEAGUES,
   SUPPORTED_MODES,

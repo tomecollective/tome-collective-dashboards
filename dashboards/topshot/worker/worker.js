@@ -5,6 +5,9 @@
 // Full rebuilds remain on /admin/rebuild-snapshot and /admin/sweep-sets.
 // 2026-10-20: + GET /api/topshot/eligible (Pro-night set eligibility, internal)
 //             + POST /admin/sweep-sets-range (incremental set sweep)
+// 2026-12-10: set-sweep cron also re-reads sets recent Pro nights asked about
+//             (sets:watch), so Moments minted into older sets get indexed;
+//             + POST /admin/sweep-sets-by-name, + GET /api/topshot/eligible/gen
 
 import { normalizeName } from "../../shared/names.js";
 import { handleCollection, queryTopShotProfile } from "./collection.js";
@@ -595,7 +598,8 @@ async function handleEligible(request, env, url) {
   }
 
   const kv = env.TOPSHOT_KV;
-  const cacheKey = eligCacheKey(q) + "#g" + ((await kv.get("elig:gen")) || "");
+  const gen = (await kv.get("elig:gen")) || "";
+  const cacheKey = eligCacheKey(q) + "#g" + gen;
   const cached = await kv.get(cacheKey);
   if (cached && url.searchParams.get("fresh") !== "1") return new Response(cached, { headers: { "Content-Type": "application/json" } });
 
@@ -633,6 +637,16 @@ async function handleEligible(request, env, url) {
     }
   }
   const unknownSets = q.sets.filter((s) => !matchedNames.has(s.toLowerCase()));
+  // Keep re-reading the sets a Pro night asks about, so Moments minted into
+  // them after their first sweep get picked up. Named sets and Rookie Debut
+  // only (rookie_year / top_shot_debut span every set).
+  if (q.sets.length || q.badge === "rookie_debut") {
+    try {
+      await recordWatchedSets(kv, candidateSets.map((c) => c.setID));
+    } catch (err) {
+      console.log("set watch write failed", String(err).slice(0, 120));
+    }
+  }
 
   // Resolve every candidate play's identity (snapshot -> plays:index -> Flow).
   let flowCalls = 0;
@@ -706,6 +720,7 @@ async function handleEligible(request, env, url) {
     count: players.length,
     indexedAt: snapshot?.builtAt || null,
     inventorySets: Object.keys(inventory).length,
+    gen,
     generatedAt: new Date().toISOString(),
   };
   const text = JSON.stringify(body);
@@ -716,40 +731,145 @@ async function handleEligible(request, env, url) {
 // Incremental set sweep: adds/refreshes setIDs [from, to] in sets:inventory
 // without re-reading every older set (new seasons' sets land at the top).
 // POST /admin/sweep-sets-range?from=280&to=320   (X-Admin-Token)
-async function runSetSweepRange(env, fromID, toID) {
+async function runSetSweepRange(env, fromID, toID, maxCalls = 44) {
   const kv = env.TOPSHOT_KV;
   const raw = await kv.get("sets:inventory");
   const inventory = raw ? JSON.parse(raw) : {};
   let added = 0;
+  let changed = 0;
   let calls = 0;
-  for (let setID = fromID; setID <= toID && calls < 44; setID++) {
+  for (let setID = fromID; setID <= toID && calls < maxCalls - 1; setID++) {
     calls++;
     const name = await getSetName(setID);
     if (!name) continue;
     calls++;
     const stats = await getSetCirculationStats(setID);
     const tier = TIER_OVERRIDES[setID] || classifyByNamePattern(name) || (stats ? classifyTier(Object.values(stats.circulationByPlay)) : "Unknown");
+    if (!inventory[setID] || playsChanged(inventory[setID], stats)) changed++;
     inventory[setID] = { name, tier, ...stats };
     added++;
   }
   await kv.put("sets:inventory", JSON.stringify(inventory));
-  // Eligibility answers are cached per query; a changed inventory makes them stale.
-  if (added) await kv.put("elig:gen", String(Date.now()));
-  return { from: fromID, to: toID, setsAdded: added, flowCalls: calls, inventorySets: Object.keys(inventory).length, stoppedEarly: calls >= 44 };
+  // Eligibility answers are cached per query; a changed inventory makes them
+  // stale. Only bump when a set's plays actually changed, so callers that
+  // refetch on a new generation (tome-fastbreak-refresh) don't refetch every
+  // 10 minutes for a re-read that found nothing new.
+  if (changed) await bumpEligGen(kv);
+  return { from: fromID, to: toID, setsAdded: added, setsChanged: changed, flowCalls: calls, inventorySets: Object.keys(inventory).length, stoppedEarly: calls >= maxCalls - 1 };
 }
 
-// Picks up sets released since the last sweep (a new season's Rookie Debut, etc.)
-// and re-reads recent sets that were empty when swept (announced, not minted yet).
+// True when a re-read set gained (or lost) playIDs since it was last stored.
+function playsChanged(prev, stats) {
+  const a = Object.keys(prev?.circulationByPlay || {});
+  const b = Object.keys(stats?.circulationByPlay || {});
+  if (a.length !== b.length) return true;
+  const have = new Set(a);
+  return b.some((pid) => !have.has(pid));
+}
+
+async function bumpEligGen(kv) {
+  await kv.put("elig:gen", String(Date.now()));
+}
+
+// Re-reads known setIDs (name already in the inventory, so one Flow call
+// each). Picks up Moments newly minted into OLDER sets -- a rookie's first
+// Origins Moment lands in a set that was swept months ago, and the range
+// sweep above never goes back to it.
+async function refreshKnownSets(env, setIDs, maxCalls) {
+  const kv = env.TOPSHOT_KV;
+  const raw = await kv.get("sets:inventory");
+  const inventory = raw ? JSON.parse(raw) : {};
+  const refreshed = [];
+  const newPlays = {};
+  let calls = 0;
+  for (const setID of setIDs) {
+    if (calls >= maxCalls) break;
+    const prev = inventory[setID];
+    if (!prev) continue;
+    calls++;
+    const stats = await getSetCirculationStats(setID);
+    if (!stats) continue;
+    const before = new Set(Object.keys(prev.circulationByPlay || {}));
+    const added = Object.keys(stats.circulationByPlay).filter((pid) => !before.has(pid));
+    if (added.length) newPlays[setID] = added;
+    inventory[setID] = { ...prev, ...stats };
+    refreshed.push(Number(setID));
+  }
+  const changed = Object.keys(newPlays).length;
+  // Circulation counts move on every re-read, so the inventory is saved each
+  // time; the generation only bumps when a set gained or lost plays.
+  if (refreshed.length) await kv.put("sets:inventory", JSON.stringify(inventory));
+  if (changed) await bumpEligGen(kv);
+  return { refreshed, newPlays, flowCalls: calls };
+}
+
+// Sets that recent Pro-night eligibility questions asked about. handleEligible
+// records the matched setIDs here (expiring after SET_WATCH_DAYS), and the
+// set-sweep cron re-reads them every tick, so new mints show up within ~10 min.
+var SET_WATCH_KEY = "sets:watch";
+var SET_WATCH_DAYS = 3;
+var SET_WATCH_MAX_PER_TICK = 12; // one Flow call each; leaves room for the new-set sweep
+
+async function recordWatchedSets(kv, setIDs) {
+  if (!setIDs.length) return;
+  const raw = await kv.get(SET_WATCH_KEY);
+  const watch = raw ? JSON.parse(raw) : {};
+  const now = Date.now();
+  const until = now + SET_WATCH_DAYS * 24 * 60 * 60 * 1000;
+  let dirty = false;
+  for (const [id, exp] of Object.entries(watch)) {
+    if (exp < now) { delete watch[id]; dirty = true; }
+  }
+  for (const id of setIDs) {
+    // Extend only when it would add more than half a day (keeps KV writes rare).
+    if (!watch[id] || until - watch[id] > 12 * 60 * 60 * 1000) { watch[id] = until; dirty = true; }
+  }
+  if (dirty) await kv.put(SET_WATCH_KEY, JSON.stringify(watch));
+}
+
+async function watchedSetIDs(kv) {
+  const raw = await kv.get(SET_WATCH_KEY);
+  const watch = raw ? JSON.parse(raw) : {};
+  const now = Date.now();
+  return Object.entries(watch).filter(([, exp]) => exp >= now).map(([id]) => Number(id));
+}
+
+// Picks up sets released since the last sweep (a new season's Rookie Debut, etc.),
+// re-reads recent sets that were empty when swept (announced, not minted yet),
+// and re-reads the sets recent Pro nights asked about (new mints into old sets).
 // Runs from its own cron so it never competes with the index pass for subrequests.
 async function autoSweepNewSets(env) {
-  const raw = await env.TOPSHOT_KV.get("sets:inventory");
+  const kv = env.TOPSHOT_KV;
+  const watched = await watchedSetIDs(kv);
+  let watchResult = null;
+  if (watched.length) {
+    // Rotate through the list when it's longer than one tick's share.
+    const offset = watched.length > SET_WATCH_MAX_PER_TICK ? Math.floor(Date.now() / 600000) % watched.length : 0;
+    const order = [...watched.slice(offset), ...watched.slice(0, offset)].slice(0, SET_WATCH_MAX_PER_TICK);
+    watchResult = await refreshKnownSets(env, order, SET_WATCH_MAX_PER_TICK);
+  }
+  const raw = await kv.get("sets:inventory");
   const inv = raw ? JSON.parse(raw) : {};
   const ids = Object.keys(inv).map(Number);
   const maxID = ids.length ? Math.max(...ids) : 0;
-  if (!maxID) return null;
+  if (!maxID) return { watched: watchResult };
   const empty = ids.filter((id) => id > maxID - 30 && !Object.keys(inv[id].circulationByPlay || {}).length).sort((a, b) => a - b);
   const from = empty.length ? empty[0] : maxID + 1;
-  return runSetSweepRange(env, from, maxID + 8);
+  const range = await runSetSweepRange(env, from, maxID + 8, 44 - (watchResult?.flowCalls || 0));
+  return { watched: watchResult, range };
+}
+
+// POST /admin/sweep-sets-by-name?sets=Origins,Run It Back: Origins  (X-Admin-Token)
+// Re-reads every setID whose name matches (case-insensitive), so a re-sweep
+// doesn't need the setIDs looked up first.
+async function sweepSetsByName(env, names) {
+  const raw = await env.TOPSHOT_KV.get("sets:inventory");
+  const inv = raw ? JSON.parse(raw) : {};
+  const wanted = new Set(names.map((n) => n.toLowerCase()));
+  const ids = Object.entries(inv).filter(([, s]) => wanted.has(String(s.name || "").trim().toLowerCase())).map(([id]) => Number(id));
+  if (!ids.length) return { matchedSetIDs: [], note: "no set with that name in the inventory" };
+  const result = await refreshKnownSets(env, ids, 44);
+  return { matchedSetIDs: ids, ...result };
 }
 
 // Edge gate for reader-facing routes (collection view). Same rules as the Fast
@@ -861,6 +981,15 @@ async function handleRequest(request, env) {
   if (url.pathname === "/api/topshot/collection" && request.method === "GET") {
     return handleCollection(request, env, url, edgeGate, { getPlayIdentity, getSetName });
   }
+  // Current eligibility generation (changes when a set gains Moments). Lets
+  // tome-fastbreak-refresh drop a cached answer without refetching it blind.
+  if (url.pathname === "/api/topshot/eligible/gen" && request.method === "GET") {
+    const token = request.headers.get("X-Tome-Internal");
+    if (!env.TOME_INTERNAL_TOKEN || !token || token.trim() !== String(env.TOME_INTERNAL_TOKEN).trim()) {
+      return Response.json({ error: "unauthorized" }, { status: 401 });
+    }
+    return Response.json({ gen: (await env.TOPSHOT_KV.get("elig:gen")) || "" });
+  }
   if (url.pathname === "/api/topshot/eligible" && request.method === "GET") {
     return handleEligible(request, env, url);
   }
@@ -871,6 +1000,12 @@ async function handleRequest(request, env) {
     if (!fromID || !toID || toID < fromID) return Response.json({ error: "pass from= and to= setIDs" }, { status: 400 });
     const result = await runSetSweepRange(env, fromID, toID);
     return Response.json(result);
+  }
+  if (url.pathname === "/admin/sweep-sets-by-name" && request.method === "POST") {
+    if (!checkAdminAuth(request, env)) return new Response("Unauthorized", { status: 401 });
+    const names = (url.searchParams.get("sets") || "").split(",").map((n) => n.trim()).filter(Boolean);
+    if (!names.length) return Response.json({ error: "pass sets= (exact Top Shot set names, comma-separated)" }, { status: 400 });
+    return Response.json(await sweepSetsByName(env, names));
   }
   if (url.pathname === "/admin/sweep-sets" && request.method === "POST") {
     if (!checkAdminAuth(request, env)) return new Response("Unauthorized", { status: 401 });
