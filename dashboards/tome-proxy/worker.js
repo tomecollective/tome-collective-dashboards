@@ -363,7 +363,7 @@ async function handleReport(request, origin, env) {
   const page = clip(body.page, REPORT_MAX.page);
   if (!message) return jsonError('message is required.', 400, origin);
   const content = [
-    '🚩 **TCG Arbitrage report**',
+    '🚩 **Raw & Graded report**',
     card ? `**Card / area:** ${card}` : null,
     `**Issue:** ${message}`,
     page ? `**Page:** ${page}` : null,
@@ -877,6 +877,7 @@ async function shFetchCatalogPage(env, game, offset, order) {
     return {
       id: c.id,
       name: c.name,
+      set_name: c.set_name ?? null,
       raw,
       mom: (nm.priceChange30d != null && nm.priceChange30d !== '' && !isNaN(parseFloat(nm.priceChange30d)))
         ? parseFloat(nm.priceChange30d) / 100 : null,
@@ -935,7 +936,6 @@ async function captureScoreHistoryAndDigest(env) {
     const p9Live = monotonic && liveP9 != null;
     const feeUsed = shFeeFor(est.p10);
     const gradeProfitTypical = parseFloat(((p9 * SH_SALE_RATE) - c.raw - feeUsed).toFixed(2));
-    const crackP8 = parseFloat(((c.raw * SH_SALE_RATE) - p8).toFixed(2));
     const momConfidence = Math.min(1, (c.chgCount30d || 0) / SH_MOM_VOLUME_CONFIDENCE_FLOOR);
     const momScore = c.mom == null ? 50 : 50 + (shTsMom(c.mom) - 50) * momConfidence;
     const tomeScore = Math.round((
@@ -945,7 +945,8 @@ async function captureScoreHistoryAndDigest(env) {
     let confidence = 'Some';
     if (p9Live && hasVolume) confidence = 'High';
     else if (!p9Live && !hasVolume) confidence = 'Thin';
-    return { id: c.id, name: c.name, price: c.raw, tomeScore, confidence, crackP8 };
+    return { id: c.id, name: c.name, set_name: c.set_name, price: c.raw, tomeScore, confidence,
+      mom: c.mom, chgCount30d: c.chgCount30d || 0, p9, p9Live, lastUpdated: c.lastUpdated };
   });
   const today = new Date().toISOString().slice(0, 10);
   const confidenceCounts = scored.reduce((acc, c) => { acc[c.confidence] = (acc[c.confidence] || 0) + 1; return acc; }, {});
@@ -956,22 +957,42 @@ async function captureScoreHistoryAndDigest(env) {
   await env.SNAPSHOTS.put(`score-history:${today}`, JSON.stringify({ date: today, count: toLog.length, cards: toLog }));
   let watched = null;
   try { watched = await aggregateMyCards(env); } catch (e) { console.error('aggregateMyCards failed', e && e.message); }
+  // Public preview card for the free Raw & Graded teaser (GET /teaser): the highest-priced
+  // card that has a live PSA 9 price and trades actively. Prices only, no ranking by gain.
+  try {
+    const pick = scored.filter(c => c.p9Live && c.chgCount30d >= SH_MOM_VOLUME_CONFIDENCE_FLOOR)
+      .sort((a, b) => b.price - a.price)[0];
+    if (pick) {
+      await env.SNAPSHOTS.put('teaser:latest', JSON.stringify({ card: {
+        name: pick.name, set_name: pick.set_name || null,
+        raw: Math.round(pick.price * 100) / 100, p9: Math.round(pick.p9 * 100) / 100,
+        as_of: shAsOf(pick.lastUpdated) || today,
+      } }));
+    }
+  } catch (e) { console.error('teaser write failed', e && e.message); }
+  // Daily Discord digest: price facts only (the largest 30-day raw moves among actively
+  // trading cards, both directions, and what readers watch). Never profit, picks or targets.
   if (env.DISCORD_WEBHOOK_URL) {
     try {
-      const cracked = scored.filter(c => c.crackP8 > 0).sort((a, b) => b.crackP8 - a.crackP8).slice(0, SH_DIGEST_COUNT);
-      if (cracked.length) {
-        const lines = cracked.map(c => `💎 **${c.name}** — $${c.price.toFixed(2)} raw · crack profit ~$${c.crackP8.toFixed(2)} (PSA 8 basis)`);
+      const active = scored.filter(c => c.mom != null && c.chgCount30d >= SH_MOM_VOLUME_CONFIDENCE_FLOOR);
+      const up = active.filter(c => c.mom > 0).sort((a, b) => b.mom - a.mom).slice(0, 3);
+      const down = active.filter(c => c.mom < 0).sort((a, b) => a.mom - b.mom).slice(0, 3);
+      if (up.length || down.length) {
+        const pct = m => `${m > 0 ? '+' : ''}${(m * 100).toFixed(1)}%`;
+        const line = c => `• **${c.name}**${c.set_name ? ` (${c.set_name})` : ''}: $${c.price.toFixed(2)} raw, ${pct(c.mom)} in 30 days, ${c.chgCount30d} price changes`;
         const nameOf = new Map(scored.map(c => [c.id, c.name]));
         const watchLines = watched && watched.users
           ? [`👀 **Most watched** (${watched.users} subscriber${watched.users === 1 ? '' : 's'} using My Cards): ` +
              watched.top.slice(0, 5).map(t => `${nameOf.get(t.id) || t.id} (${t.count})`).join(' · ')]
           : [];
         const content = [
-          `🔨 **Tome Vault Crack-Profit Targets** — ${today}`,
-          ...lines,
+          `📊 **Raw & Graded: largest 30-day raw price moves** (actively trading cards) — ${today}`,
+          ...(up.length ? ['Up:', ...up.map(line)] : []),
+          ...(down.length ? ['Down:', ...down.map(line)] : []),
           ...(watchLines.length ? ['', ...watchLines] : []),
           '',
-          'Full breakdown (all PSA tiers, Tome Score, confidence) → https://tomecollective.github.io/tome-intelligence/',
+          'Informational only, not a recommendation to buy, sell, grade or crack.',
+          'Full table (raw, PSA 7 to 10, freshness) → https://tomecollective.github.io/tome-intelligence/?view=movement',
         ].join('\n').slice(0, 1900);
         await fetch(env.DISCORD_WEBHOOK_URL, {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content }),
@@ -979,6 +1000,13 @@ async function captureScoreHistoryAndDigest(env) {
       }
     } catch (e) { /* best-effort -- never let a Discord hiccup block the KV log above */ }
   }
+}
+// lastUpdated from JustTCG may be epoch seconds, epoch ms or an ISO string.
+function shAsOf(v) {
+  if (v == null || v === '') return null;
+  const n = typeof v === 'number' ? v : (/^\d+$/.test(String(v)) ? Number(v) : NaN);
+  const d = isNaN(n) ? new Date(v) : new Date(n < 1e12 ? n * 1000 : n);
+  return isNaN(d.getTime()) ? null : d.toISOString();
 }
 // ═══ CRON STATUS + HEALTH ═══════════════════════════════════════════════════════
 // The daily pipeline records where it got to (cron:last) so a step that throws is
@@ -1187,6 +1215,17 @@ async function handleRequest(request, env, ctx, rl) {
       if (!env.SNAPSHOTS) return jsonError('Market data unavailable: SNAPSHOTS KV not configured.', 503, origin);
       const cached = await env.SNAPSHOTS.get('market:latest');
       if (!cached) return jsonError('No market snapshot yet -- check back after the next daily run (10:00 UTC).', 503, origin);
+      const r = new Response(cached, { status: 200 });
+      r.headers.set('Content-Type', 'application/json');
+      r.headers.set('Cache-Control', 'public, max-age=300');
+      Object.entries(corsHeaders(origin)).forEach(([k, v]) => r.headers.set(k, v));
+      return r;
+    }
+    // One example card for the free Raw & Graded preview. Public, like /market.
+    if (request.method === 'GET' && url.pathname === '/teaser') {
+      if (!env.SNAPSHOTS) return jsonError('Preview unavailable.', 503, origin);
+      const cached = await env.SNAPSHOTS.get('teaser:latest');
+      if (!cached) return jsonError('No preview yet -- check back after the next daily run.', 503, origin);
       const r = new Response(cached, { status: 200 });
       r.headers.set('Content-Type', 'application/json');
       r.headers.set('Cache-Control', 'public, max-age=300');

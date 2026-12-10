@@ -173,8 +173,8 @@ const FRESHNESS = [
     },
   },
   {
-    // tome-proxy (TCG Arbitrage): daily 14:00 UTC pipeline -- raw snapshot, graded
-    // PSA prices (a third of the catalog per day), score history + Discord digest.
+    // tome-proxy (Raw & Graded): daily 14:00 UTC pipeline -- raw snapshot, graded
+    // PSA prices (a third of the catalog per day), score history, preview card + Discord digest.
     // /health is ungated, metadata only, and does its own reasoning: it returns the
     // problem list, so the check just relays it (and adds a shape guard).
     name: "tome-proxy",

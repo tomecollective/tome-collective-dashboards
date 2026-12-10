@@ -420,6 +420,10 @@
     const master = { have: Object.values(byPrint).reduce((a, x) => a + x.have, 0), total: Object.values(byPrint).reduce((a, x) => a + x.total, 0) };
     return { base: { have: base.filter(ownedAny).length, total: base.length }, master, byPrint, ownedCards: cards.filter(ownedAny).length };
   }
+  // Same tab on the same origin, so Vault access saved in this tab carries over to Raw & Graded.
+  function gradedLink(game, setId, c) {
+    return `https://tomecollective.github.io/tome-intelligence/?game=${encodeURIComponent(game)}&set=${encodeURIComponent(setId)}&num=${encodeURIComponent(c.n)}`;
+  }
   function drawChecklist() {
     const pane = document.getElementById("modalPane");
     const t = tallies();
@@ -433,7 +437,7 @@
       const o = cl.owned[c.n] || [];
       const cells = printings.map((pName) => c.v.includes(pName) ? `<td class="chk"><input type="checkbox" data-n="${c.n}" data-v="${pName}" ${o.includes(pName) ? "checked" : ""}></td>` : `<td class="chk"></td>`).join("");
       const img = thumbUrl(cl.list, c);
-      return `<tr class="${o.length ? "owned" : ""}"><td class="thumb">${img ? `<img src="${img}" loading="lazy" alt="" width="36" height="50">` : ""}</td><td class="num">${c.n}</td><td class="name">${c.name}</td><td class="rar">${c.r || ""}</td>${cells}<td class="shop"><a href="${tcgplayerLink(cl.game, c, cl.list)}" target="_blank" rel="sponsored noopener">View on TCGplayer</a></td></tr>`;
+      return `<tr class="${o.length ? "owned" : ""}"><td class="thumb">${img ? `<img src="${img}" loading="lazy" alt="" width="36" height="50">` : ""}</td><td class="num">${c.n}</td><td class="name">${c.name}</td><td class="rar">${c.r || ""}</td>${cells}<td class="shop"><a href="${gradedLink(cl.game, cl.setId, c)}" title="Raw and PSA prices for this card in Tome Vault: Raw &amp; Graded (cards priced $10 and up)">Graded prices</a> <a href="${tcgplayerLink(cl.game, c, cl.list)}" target="_blank" rel="sponsored noopener">View on TCGplayer</a></td></tr>`;
     }).join("");
     pane.innerHTML = `
       <div class="cl-top">

@@ -5,8 +5,8 @@ All products here follow the **Tome Analytics: [Product]** naming convention.
 - **`fastbreak/`** — **Tome Analytics: Fast Break**. NBA Top Shot Fast Break dashboard and
   lineup optimizer. Tome Edge tier. Not yet built.
 - **`tcg/`** — Multiple products live under this folder:
-  - **Tome Analytics: TCG Arbitrage** — Pokemon/Lorcana/One Piece pricing intelligence. Tome
-    Vault tier. Not yet built.
+  - **Tome Vault: Raw & Graded** — Pokemon/Lorcana/One Piece raw and PSA 7-10 price reference.
+    Tome Vault tier. Live in the tome-intelligence repo, data from `tome-proxy/`.
   - **Tome Analytics: Pokemon Chase Modern 50** — the chase-card index and chart. Tome Vault
     tier. **Prototype exists** — see `tcg/README.md` for status and setup steps.
   - Future, not yet scoped: **Tome Analytics: Pokemon Chase Vintage 50**, **Tome Analytics:
