@@ -899,7 +899,15 @@ async function mirrorChaseIndex(env, payload) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    // CACHE POLICY. There was none, and a response with no Cache-Control is not
+    // "uncached" -- it is cached at whatever interval a browser or intermediary
+    // feels like. The index is rebuilt once a day, so a reader was being served
+    // hours-old JSON with no way to tell: the dashboard sat showing a level and
+    // a daily change from a previous build while the API had moved on. Five
+    // minutes is longer than any refresh takes and short enough that nobody
+    // looks at yesterday's numbers believing they are today's.
     const corsHeaders = {
+      "Cache-Control": "public, max-age=300",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, OPTIONS, POST",
       "Access-Control-Allow-Headers": "Content-Type, X-Admin-Token, X-Tome-Key, X-Tome-Sub",

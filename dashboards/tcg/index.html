@@ -750,7 +750,10 @@ async function loadIndex() {
 const authHeaders = {};
 if (SUB_KEY) authHeaders["X-Tome-Key"] = SUB_KEY;
 if (SUB_ID) authHeaders["X-Tome-Sub"] = SUB_ID;
-const res = await fetch(WORKER_URL, { headers: authHeaders });
+// cache: "no-store" because a dashboard showing yesterday's number with
+// today's date on it is worse than one that fails to load. The Worker sets a
+// five-minute Cache-Control for everyone else; this page wants the live value.
+const res = await fetch(WORKER_URL, { headers: authHeaders, cache: "no-store" });
 const data = await res.json();
 
 if (data.teaser) {
