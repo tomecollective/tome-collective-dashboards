@@ -26,12 +26,18 @@ globalThis.fetch = async (url) => {
 // test against a temp copy of index.js with the attribute added.
 import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const tmp = join(here, "_index.test-copy.mjs");
 writeFileSync(tmp, readFileSync(join(here, "index.js"), "utf8").replace('from "../data/chase-50-modern-seed.json";', 'from "../data/chase-50-modern-seed.json" with { type: "json" };'));
 let worker;
-try { worker = (await import(tmp)).default; } finally { unlinkSync(tmp); }
+try {
+  worker = (await import(pathToFileURL(tmp).href)).default;
+} finally {
+  // Best effort: some checkouts sit on a mount that refuses unlink. The
+  // copy is overwritten on the next run, so this is not a test failure.
+  try { unlinkSync(tmp); } catch { /* leftover copy is harmless */ }
+}
 const chained = [];
 const env = {
   CHASE_INDEX_KV: makeKV(),

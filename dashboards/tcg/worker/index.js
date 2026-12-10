@@ -55,6 +55,11 @@
 // guessed at here.
 
 import chaseIndexData from "../data/chase-50-modern-seed.json";
+import {
+  INDEX_DEFAULTS, selectConstituents, buildIndexSeries, reconstitutionSchedule,
+  cleanHistory, repriceStats,
+} from "./index-math.js";
+import { healthMetrics, ageGradientVerdict, breadthSeries } from "./health.js";
 
 const JUSTTCG_BASE = "https://api.justtcg.com/v1/cards";
 const GAME = "pokemon";
@@ -337,36 +342,95 @@ function isEligible(set, computeDate) {
 // (top 50 by price across all eligible sets' shortlists, capped at
 // MAX_GOLD_PER_SET per set) -- the same rule the 2026-08-14 manual note
 // described. Mutates `sets` in place and returns it.
-function recomputeIndex(sets, computeDateStr) {
-  const computeDate = new Date(computeDateStr);
-  const candidates = [];
+// Index construction lives in index-math.js. The constants above stay the
+// source of truth for size and the per-set cap; the screens, the trim, the
+// banding and the reconstitution cadence come from INDEX_DEFAULTS.
+const INDEX_CONFIG = {
+  ...INDEX_DEFAULTS,
+  CONSTITUENTS: TOP_N,
+  MAX_PER_SET: MAX_GOLD_PER_SET,
+};
 
+// Where the chain starts, so the left edge of the published chart does not
+// move: 32,642 is what the old price sum printed on 2026-05-26, the first day
+// of the series. Everything after it is restated by the new maths, which is the
+// intent -- the old levels carried the artifacts documented in index-math.js.
+const INDEX_BASE_LEVEL = 32642;
+
+// sets[] -> the flat {key, set_name, era, release_date, history, eligible}
+// shape index-math.js and health.js both work on.
+//
+// `key` must stay stable across runs: reconstitution and banding compare
+// membership by it, so a key that changed when a card was renamed would read as
+// one card leaving and another joining.
+//
+// `eligible` is a PREDICATE, not a flag. The ninety-day gate depends on the
+// date being asked about, and a backfilled series reconstitutes at dates months
+// in the past -- a static flag would admit 30th Celebration to a May roster.
+function indexCards(sets) {
+  const out = [];
+  for (const set of sets || []) {
+    for (const c of set.top_5 || []) {
+      out.push({
+        key: `${set.set_name}||${c.name}`,
+        set_name: set.set_name,
+        era: set.era,
+        release_date: set.release_date,
+        history: c.history || [],
+        eligible: (asOf) => isEligible(set, new Date(asOf)),
+        card: c,
+      });
+    }
+  }
+  return out;
+}
+
+/** Every date any tracked card has a price for, ascending. */
+function trackedDates(cards) {
+  return [...new Set(cards.flatMap((c) => cleanHistory(c.history).map((p) => p.date)))].sort();
+}
+
+/**
+ * Recompute `shortlisted` and `in_index`. Mutates `sets` in place.
+ *
+ * Membership is no longer "the fifty most expensive cards today". It comes from
+ * selectConstituents: eligible, priced, LIQUID (at least MIN_REPRICES_30D price
+ * changes in thirty days), capped per set, ranked by price, and banded against
+ * the previous roster so cards near the cut do not thrash in and out.
+ *
+ * The liquidity screen is the one that matters most. The index's largest
+ * holding repriced about four times a month and was single-handedly responsible
+ * for every anomaly on the published chart; the screen excludes that class of
+ * card by general rule rather than by naming it.
+ *
+ * The schedule is derived deterministically from the full price history on
+ * every run, so there is no membership state to persist and no way for a stored
+ * roster to drift from what the data says.
+ */
+function recomputeIndex(sets, computeDateStr) {
   for (const set of sets) {
     for (const c of set.top_5) {
       c.shortlisted = false;
       c.in_index = false;
     }
-    const top3 = [...set.top_5]
+    // The shortlist is unchanged -- top 3 of the set's five by price. It drives
+    // the candidate-pool table in the dashboard, not the index.
+    [...set.top_5]
       .filter((c) => typeof c.price === "number")
       .sort((a, b) => b.price - a.price)
-      .slice(0, 3);
-    top3.forEach((c) => (c.shortlisted = true));
-    if (isEligible(set, computeDate)) {
-      top3.forEach((c) => candidates.push({ card: c, setName: set.set_name }));
-    }
+      .slice(0, 3)
+      .forEach((c) => (c.shortlisted = true));
   }
 
-  candidates.sort((a, b) => b.card.price - a.card.price);
-  const perSetCount = {};
-  let taken = 0;
-  for (const { card, setName } of candidates) {
-    if (taken >= TOP_N) break;
-    perSetCount[setName] = perSetCount[setName] || 0;
-    if (perSetCount[setName] >= MAX_GOLD_PER_SET) continue;
-    card.in_index = true;
-    perSetCount[setName] += 1;
-    taken += 1;
-  }
+  const cards = indexCards(sets);
+  const dates = trackedDates(cards);
+  if (!dates.length) return sets;
+
+  // Reconstitute up to the run date, not to the end of the data.
+  const upto = dates.filter((d) => d <= computeDateStr);
+  const { membershipFor } = reconstitutionSchedule(cards, upto.length ? upto : dates, INDEX_CONFIG);
+  const members = new Set(membershipFor(computeDateStr));
+  for (const c of cards) if (members.has(c.key)) c.card.in_index = true;
   return sets;
 }
 
@@ -510,55 +574,98 @@ function holdingsHealth(sets, runDate) {
 }
 
 function buildTeaser(payload) {
-  const holdings = [];
-  for (const set of payload.sets || []) {
-    for (const c of set.top_5 || []) {
-      if (c.in_index) holdings.push({ ...c, set_name: set.set_name, era: set.era, release_date: set.release_date });
-    }
+  // INDEX VALUE SERIES. See index-math.js for the full argument; the short
+  // version is that this used to be the sum of fifty card prices, and a sum is
+  // the wrong instrument for the question the index is asked. It made the most
+  // expensive card the loudest voice (one holding was 13% of the level), it
+  // turned thin listing quotes into market moves, and it moved the level
+  // whenever a card entered or left because there was no divisor.
+  //
+  // It is now chain-linked, equal-weighted and trimmed: each day's move is the
+  // trimmed mean of the returns of cards held on BOTH that day and the one
+  // before. Cards entering contribute nothing on their first day, which is what
+  // makes turnover free.
+  //
+  // `total` is kept as an alias of `level` so the existing front end keeps
+  // rendering while it is rebuilt. Drop it once nothing reads `total`.
+  const cards = indexCards(payload.sets);
+  const seriesDates = trackedDates(cards);
+  let indexHistory = [];
+  let reconstitutions = [];
+  // Breadth, aligned to the same dates as the level. The two together are the
+  // chart worth looking at: a level holding up while breadth rots is a market
+  // being carried by a handful of names, which is exactly what this index was
+  // doing all autumn without anyone being able to see it.
+  let breadthHistory = [];
+  // Holdings are derived from the SAME schedule that draws the chart rather
+  // than from the stored `in_index` flag. The flag is written during a refresh
+  // and can disagree with what the data now says -- a teaser served from a KV
+  // payload written before a reconstitution would list last quarter's roster
+  // under this quarter's line. Deriving both from one call makes that
+  // impossible. `in_index` survives for the candidate-pool table only.
+  let members = new Set();
+  if (seriesDates.length) {
+    const schedule = reconstitutionSchedule(cards, seriesDates, INDEX_CONFIG);
+    members = new Set(schedule.membershipFor(seriesDates[seriesDates.length - 1]));
+    reconstitutions = schedule.points.map((p) => ({
+      date: p.date,
+      members: p.members.length,
+      added: p.added.length,
+      removed: p.removed.length,
+      screenedIlliquid: p.rejected.illiquid.length,
+      // Published because a reader deserves to see what the index refused and
+      // why, not just what it kept. This is also the fastest way to notice the
+      // pool rotting: a jump in `screenedStale` means cards are going dark.
+      screenedStale: p.rejected.stale.length,
+      screenedNoData: p.rejected.noData.length,
+      screenedIneligible: p.rejected.ineligible.length,
+    }));
+    // The series starts at the first reconstitution, not at the first price:
+    // before that there is no roster, and a level computed over "every card we
+    // happen to have" is not this index.
+    const built = buildIndexSeries(cards, {
+      dates: seriesDates.filter((d) => d >= schedule.startDate),
+      membershipFor: schedule.membershipFor,
+      baseLevel: INDEX_BASE_LEVEL,
+    }, INDEX_CONFIG);
+    indexHistory = built.series.map((s) => ({ ...s, total: s.level }));
+    breadthHistory = breadthSeries(cards, seriesDates.filter((d) => d >= schedule.startDate));
   }
-  // Index value series, carry-forward: for each date, every card contributes
-  // its most recent price at or before that date; a date counts once every
-  // card has SOME price at or before it. This matches index.html's subscriber
-  // view. The previous strict rule (every card must have a point ON the date)
-  // emptied the series entirely on 2026-11-19: one holding had no JustTCG
-  // point since Nov 5 (no sales) and a newer holding had none before Nov 13,
-  // so no date qualified -- blank chart in the preview and in the D1 mirror
-  // the Tome Cards routine reads.
-  // A holding with NO history at all (unresolved JustTCG id) is left out of
-  // the series instead of blanking it -- the index level is then the sum of
-  // the holdings that have data, and the omission is reported in
-  // `seriesExcludes` (and in refresh:last_status.unresolved) so it gets fixed.
-  const seriesExcludes = holdings.filter((c) => !(c.history || []).some((pt) => typeof pt.price === "number")).map((c) => c.name);
-  const seriesHoldings = holdings.filter((c) => (c.history || []).some((pt) => typeof pt.price === "number"));
-  const cardPrices = seriesHoldings.map((c) => {
-    const m = {};
-    for (const pt of c.history || []) if (typeof pt.price === "number") m[pt.date] = pt.price;
-    return m;
-  });
-  const allDates = [...new Set(cardPrices.flatMap((m) => Object.keys(m)))].sort();
-  const lastKnown = new Array(seriesHoldings.length).fill(null);
-  const indexHistory = [];
-  for (const date of allDates) {
-    let total = 0;
-    let complete = seriesHoldings.length > 0;
-    cardPrices.forEach((m, i) => {
-      if (m[date] !== undefined) lastKnown[i] = m[date];
-      if (lastKnown[i] === null) complete = false;
-      else total += lastKnown[i];
-    });
-    if (complete) indexHistory.push({ date, total: Math.round(total * 100) / 100 });
-  }
+
+  // MARKET HEALTH. Computed over every tracked card, not just the fifty in the
+  // index, and deliberately NOT gated on set age: the under-one-year bucket is
+  // the most informative row in the table, because that is where a supply story
+  // shows up first. A level alone cannot say how widespread a move is.
+  const asOf = seriesDates.length ? seriesDates[seriesDates.length - 1] : null;
+  const health = asOf ? healthMetrics(cards, asOf) : null;
+  const ageGradient = health ? ageGradientVerdict(health.by_age) : null;
+
+  const holdings = cards
+    .filter((c) => members.has(c.key))
+    .map((c) => ({ ...c.card, set_name: c.set_name, era: c.era, release_date: c.release_date }));
+  const seriesExcludes = holdings
+    .filter((c) => !(c.history || []).some((pt) => typeof pt.price === "number"))
+    .map((c) => c.name);
+
   const top = holdings
     .filter((c) => typeof c.price === "number")
     .sort((a, b) => b.price - a.price)
     .slice(0, TEASER_TOP_N)
-    .map((c) => ({
-      name: c.name,
-      set_name: c.set_name,
-      rarity: c.rarity,
-      price: c.price,
-      history: (c.history || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-TEASER_HISTORY_DAYS),
-    }));
+    .map((c) => {
+      // Liquidity travels with the holding. A reader looking at a $4,800 card
+      // deserves to know its price moved on a quarter of the last thirty days,
+      // because that is the difference between a market price and a listing.
+      const stats = asOf ? repriceStats(c.history, asOf) : { changes: null, rate: null };
+      return {
+        name: c.name,
+        set_name: c.set_name,
+        rarity: c.rarity,
+        price: c.price,
+        reprices30d: stats.changes,
+        repriceRate: stats.rate === null ? null : Math.round(stats.rate * 100) / 100,
+        history: (c.history || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-TEASER_HISTORY_DAYS),
+      };
+    });
   return {
     index_name: payload.index_name,
     last_updated: payload.last_updated,
@@ -567,6 +674,19 @@ function buildTeaser(payload) {
     holdingsCount: holdings.length,
     setsCount: (payload.sets || []).length,
     indexHistory,
+    indexBasis: {
+      method: "chain-linked equal-weighted trimmed-mean returns",
+      baseLevel: INDEX_BASE_LEVEL,
+      baseDate: seriesDates[0] || null,
+      trimFraction: INDEX_CONFIG.TRIM_FRACTION,
+      minReprices30d: INDEX_CONFIG.MIN_REPRICES_30D,
+      maxPerSet: INDEX_CONFIG.MAX_PER_SET,
+      constituents: INDEX_CONFIG.CONSTITUENTS,
+    },
+    reconstitutions,
+    health,
+    breadthHistory,
+    ageGradient,
     seriesExcludes,
     topHoldings: top,
     sets: [],

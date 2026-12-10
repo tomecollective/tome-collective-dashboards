@@ -56,8 +56,10 @@
 
 import chaseIndexData from "../data/chase-50-modern-seed.json" with { type: "json" };
 import {
-  BATCH_DEFAULTS, chunk, buildBatchBody, applyBatchResponse, readUsage, estimateRequests,
-} from "./batch.js";
+  INDEX_DEFAULTS, selectConstituents, buildIndexSeries, reconstitutionSchedule,
+  cleanHistory,
+} from "./index-math.js";
+import { healthMetrics, ageGradientVerdict } from "./health.js";
 
 const JUSTTCG_BASE = "https://api.justtcg.com/v1/cards";
 const GAME = "pokemon";
@@ -81,30 +83,7 @@ const KEY_PROGRESS = "refresh:progress"; // in-flight batch state between chaine
 // KV, and fires the next batch as a brand-new invocation (its own fresh
 // subrequest budget) via a self-fetch -- so the whole run completes across
 // several chained invocations instead of exceeding the limit in one.
-const BATCH_SIZE = 12; // cards per slice on the single-GET fallback path
-
-// --- Batched refresh -------------------------------------------------------
-// The universe went from 350 cards (five per set, hand-typed) to 1,596 (every
-// chase card above the $10 floor, enumerated from JustTCG on 14 October 2026).
-// One GET per card does not survive that change for two separate reasons:
-//
-//   QUOTA. 1,596 GETs a day is 47,880 a month, 95.8% of the Professional plan's
-//   50,000. Batched at 100 cards a request it is 16 a day, 480 a month, ~1%.
-//
-//   THE CRON WINDOW, which is the harder limit. The refresh runs one slice per
-//   cron tick inside RUN_WINDOW_UTC_HOUR, so there are 60 ticks in a day. At
-//   BATCH_SIZE 12 a 1,596-card universe needs 133 slices. It could never
-//   finish, let alone publish -- the wide universe is not merely expensive on
-//   the old design, it is impossible.
-//
-// POST /v1/cards takes a bare array of up to the plan's page size and returns
-// every card in one HTTP call; the contract is documented and tested in
-// batch.js. Four requests a slice is 400 cards a tick, so a full refresh is
-// four ticks and finishes a few minutes into the window, with the overlap lock
-// and the publish-on-last-slice logic below unchanged.
-const CARDS_PER_REQUEST = BATCH_DEFAULTS.CARDS_PER_REQUEST; // plan page cap
-const REQUESTS_PER_SLICE = 4;
-const CARDS_PER_SLICE = CARDS_PER_REQUEST * REQUESTS_PER_SLICE;
+const BATCH_SIZE = 12;
 
 // If more than this fraction of cards fail to refresh in a run (e.g. the
 // JustTCG API key is rejected, or the API is down), the run's result is
@@ -322,35 +301,6 @@ function mergeHistory(existing, incoming) {
   return [...byDate.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, price]) => ({ date, price }));
 }
 
-// POST a batch of items and return the parsed body. Mirrors justtcgFetch's
-// 429 handling and pacing: the plan reports apiRateLimit 100, and 16 requests a
-// day sits nowhere near it, but a retry storm should still back off politely.
-async function justtcgBatch(env, items) {
-  for (let attempt = 0; attempt <= MAX_429_RETRIES; attempt++) {
-    await sleep(REQUEST_DELAY_MS);
-    const res = await fetch(JUSTTCG_BASE, {
-      method: "POST",
-      headers: { "x-api-key": env.JUSTTCG_API_KEY, "Content-Type": "application/json" },
-      body: JSON.stringify(items),
-    });
-    if (res.status === 429) {
-      if (attempt === MAX_429_RETRIES) {
-        const body = await res.text().catch(() => "");
-        throw new Error(`JustTCG 429 on batch (gave up after ${MAX_429_RETRIES} retries): ${body.slice(0, 300)}`);
-      }
-      await sleep(REQUEST_DELAY_MS * 2 ** attempt * 4);
-      continue;
-    }
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new Error(`JustTCG ${res.status} on batch of ${items.length}: ${body.slice(0, 300)}`);
-    }
-    const json = await res.json();
-    if (json && json.error) throw new Error(`JustTCG batch error: ${String(json.error).slice(0, 200)}`);
-    return json;
-  }
-}
-
 async function refreshCard(env, card, setName) {
   const resolved = await resolveCardId(env, card, setName);
   if (!resolved) {
@@ -392,46 +342,95 @@ function isEligible(set, computeDate) {
 // (top 50 by price across all eligible sets' shortlists, capped at
 // MAX_GOLD_PER_SET per set) -- the same rule the 2026-08-14 manual note
 // described. Mutates `sets` in place and returns it.
-// A set's card array. `top_5` was the five-per-set shape; `cards` is the
-// price-floor universe that replaces it. Both are accepted so the wide snapshot
-// can land in KV without a flag day, and so a rollback to an older published
-// payload keeps working. Returns the LIVE array -- callers write back into it.
-function setCards(set) {
-  if (Array.isArray(set?.cards)) return set.cards;
-  if (Array.isArray(set?.top_5)) return set.top_5;
-  return [];
+// Index construction lives in index-math.js. The constants above stay the
+// source of truth for size and the per-set cap; the screens, the trim, the
+// banding and the reconstitution cadence come from INDEX_DEFAULTS.
+const INDEX_CONFIG = {
+  ...INDEX_DEFAULTS,
+  CONSTITUENTS: TOP_N,
+  MAX_PER_SET: MAX_GOLD_PER_SET,
+};
+
+// Where the chain starts, so the left edge of the published chart does not
+// move: 32,642 is what the old price sum printed on 2026-05-26, the first day
+// of the series. Everything after it is restated by the new maths, which is the
+// intent -- the old levels carried the artifacts documented in index-math.js.
+const INDEX_BASE_LEVEL = 32642;
+
+// sets[] -> the flat {key, set_name, era, release_date, history, eligible}
+// shape index-math.js and health.js both work on.
+//
+// `key` must stay stable across runs: reconstitution and banding compare
+// membership by it, so a key that changed when a card was renamed would read as
+// one card leaving and another joining.
+//
+// `eligible` is a PREDICATE, not a flag. The ninety-day gate depends on the
+// date being asked about, and a backfilled series reconstitutes at dates months
+// in the past -- a static flag would admit 30th Celebration to a May roster.
+function indexCards(sets) {
+  const out = [];
+  for (const set of sets || []) {
+    for (const c of set.top_5 || []) {
+      out.push({
+        key: `${set.set_name}||${c.name}`,
+        set_name: set.set_name,
+        era: set.era,
+        release_date: set.release_date,
+        history: c.history || [],
+        eligible: (asOf) => isEligible(set, new Date(asOf)),
+        card: c,
+      });
+    }
+  }
+  return out;
 }
 
-function recomputeIndex(sets, computeDateStr) {
-  const computeDate = new Date(computeDateStr);
-  const candidates = [];
+/** Every date any tracked card has a price for, ascending. */
+function trackedDates(cards) {
+  return [...new Set(cards.flatMap((c) => cleanHistory(c.history).map((p) => p.date)))].sort();
+}
 
+/**
+ * Recompute `shortlisted` and `in_index`. Mutates `sets` in place.
+ *
+ * Membership is no longer "the fifty most expensive cards today". It comes from
+ * selectConstituents: eligible, priced, LIQUID (at least MIN_REPRICES_30D price
+ * changes in thirty days), capped per set, ranked by price, and banded against
+ * the previous roster so cards near the cut do not thrash in and out.
+ *
+ * The liquidity screen is the one that matters most. The index's largest
+ * holding repriced about four times a month and was single-handedly responsible
+ * for every anomaly on the published chart; the screen excludes that class of
+ * card by general rule rather than by naming it.
+ *
+ * The schedule is derived deterministically from the full price history on
+ * every run, so there is no membership state to persist and no way for a stored
+ * roster to drift from what the data says.
+ */
+function recomputeIndex(sets, computeDateStr) {
   for (const set of sets) {
-    for (const c of setCards(set)) {
+    for (const c of set.top_5) {
       c.shortlisted = false;
       c.in_index = false;
     }
-    const top3 = [...setCards(set)]
+    // The shortlist is unchanged -- top 3 of the set's five by price. It drives
+    // the candidate-pool table in the dashboard, not the index.
+    [...set.top_5]
       .filter((c) => typeof c.price === "number")
       .sort((a, b) => b.price - a.price)
-      .slice(0, 3);
-    top3.forEach((c) => (c.shortlisted = true));
-    if (isEligible(set, computeDate)) {
-      top3.forEach((c) => candidates.push({ card: c, setName: set.set_name }));
-    }
+      .slice(0, 3)
+      .forEach((c) => (c.shortlisted = true));
   }
 
-  candidates.sort((a, b) => b.card.price - a.card.price);
-  const perSetCount = {};
-  let taken = 0;
-  for (const { card, setName } of candidates) {
-    if (taken >= TOP_N) break;
-    perSetCount[setName] = perSetCount[setName] || 0;
-    if (perSetCount[setName] >= MAX_GOLD_PER_SET) continue;
-    card.in_index = true;
-    perSetCount[setName] += 1;
-    taken += 1;
-  }
+  const cards = indexCards(sets);
+  const dates = trackedDates(cards);
+  if (!dates.length) return sets;
+
+  // Reconstitute up to the run date, not to the end of the data.
+  const upto = dates.filter((d) => d <= computeDateStr);
+  const { membershipFor } = reconstitutionSchedule(cards, upto.length ? upto : dates, INDEX_CONFIG);
+  const members = new Set(membershipFor(computeDateStr));
+  for (const c of cards) if (members.has(c.key)) c.card.in_index = true;
   return sets;
 }
 
@@ -442,7 +441,7 @@ function recomputeIndex(sets, computeDateStr) {
 function flattenRefs(sets) {
   const refs = [];
   sets.forEach((set, si) => {
-    setCards(set).forEach((card, ci) => {
+    set.top_5.forEach((card, ci) => {
       if (card.price !== null && card.note !== "needs research") {
         refs.push({ si, ci, setName: set.set_name });
       }
@@ -534,27 +533,108 @@ async function isSubscriber(request, url, env) {
   return sub.allowed;
 }
 
-function buildTeaser(payload) {
+// Per-run health of the 50 index holdings, published in refresh:last_status so
+// /api/refresh-status (and the healthcheck Worker, which reads it on its own
+// cron and posts to Discord) flags roster problems the day they appear:
+//   unresolved     -- in-index cards with no JustTCG id or no price history.
+//                     Two Pikachu ex printings sat like this from the Nov 2026
+//                     review until Nov 20; one such card blanks the index chart.
+//   staleHoldings  -- in-index cards whose newest price point is more than
+//                     STALE_HOLDING_DAYS behind the run date (no sales, or a
+//                     wrong id that resolves to a dead listing).
+//   indexSeriesLastDate -- last date the carry-forward index series reaches;
+//                     should equal ranAt after a healthy run.
+const STALE_HOLDING_DAYS = 7;
+
+function holdingsHealth(sets, runDate) {
+  const unresolved = [];
+  const staleHoldings = [];
   const holdings = [];
-  for (const set of payload.sets || []) {
-    for (const c of setCards(set)) {
-      if (c.in_index) holdings.push({ ...c, set_name: set.set_name, era: set.era, release_date: set.release_date });
+  for (const set of sets || []) {
+    for (const c of set.top_5 || []) {
+      if (!c.in_index) continue;
+      holdings.push(c);
+      const hist = (c.history || []).filter((p) => typeof p.price === "number");
+      if (!hist.length) {
+        unresolved.push(`${c.name} (${set.set_name})${c.justtcg_card_id ? "" : " -- no justtcg_card_id"}`);
+        continue;
+      }
+      const last = hist.map((p) => p.date).sort().slice(-1)[0];
+      const ageDays = Math.round((Date.parse(runDate + "T00:00:00Z") - Date.parse(last + "T00:00:00Z")) / 86400000);
+      if (ageDays > STALE_HOLDING_DAYS) staleHoldings.push(`${c.name} (${set.set_name}): last point ${last}, ${ageDays}d`);
     }
   }
-  // Index value series: sum over all index cards, only on dates every card
-  // has a point (same rule as index.html so the two never disagree).
-  const totals = {};
-  const counts = {};
-  for (const c of holdings) {
-    for (const pt of c.history || []) {
-      totals[pt.date] = (totals[pt.date] || 0) + pt.price;
-      counts[pt.date] = (counts[pt.date] || 0) + 1;
-    }
+  const series = buildTeaser({ sets }).indexHistory;
+  return {
+    holdings: holdings.length,
+    unresolved,
+    staleHoldings,
+    indexSeriesLastDate: series.length ? series[series.length - 1].date : null,
+  };
+}
+
+function buildTeaser(payload) {
+  // INDEX VALUE SERIES. See index-math.js for the full argument; the short
+  // version is that this used to be the sum of fifty card prices, and a sum is
+  // the wrong instrument for the question the index is asked. It made the most
+  // expensive card the loudest voice (one holding was 13% of the level), it
+  // turned thin listing quotes into market moves, and it moved the level
+  // whenever a card entered or left because there was no divisor.
+  //
+  // It is now chain-linked, equal-weighted and trimmed: each day's move is the
+  // trimmed mean of the returns of cards held on BOTH that day and the one
+  // before. Cards entering contribute nothing on their first day, which is what
+  // makes turnover free.
+  //
+  // `total` is kept as an alias of `level` so the existing front end keeps
+  // rendering while it is rebuilt. Drop it once nothing reads `total`.
+  const cards = indexCards(payload.sets);
+  const seriesDates = trackedDates(cards);
+  let indexHistory = [];
+  let reconstitutions = [];
+  // Holdings are derived from the SAME schedule that draws the chart rather
+  // than from the stored `in_index` flag. The flag is written during a refresh
+  // and can disagree with what the data now says -- a teaser served from a KV
+  // payload written before a reconstitution would list last quarter's roster
+  // under this quarter's line. Deriving both from one call makes that
+  // impossible. `in_index` survives for the candidate-pool table only.
+  let members = new Set();
+  if (seriesDates.length) {
+    const schedule = reconstitutionSchedule(cards, seriesDates, INDEX_CONFIG);
+    members = new Set(schedule.membershipFor(seriesDates[seriesDates.length - 1]));
+    reconstitutions = schedule.points.map((p) => ({
+      date: p.date,
+      members: p.members.length,
+      added: p.added.length,
+      removed: p.removed.length,
+      screenedIlliquid: p.rejected.illiquid.length,
+    }));
+    // The series starts at the first reconstitution, not at the first price:
+    // before that there is no roster, and a level computed over "every card we
+    // happen to have" is not this index.
+    const built = buildIndexSeries(cards, {
+      dates: seriesDates.filter((d) => d >= schedule.startDate),
+      membershipFor: schedule.membershipFor,
+      baseLevel: INDEX_BASE_LEVEL,
+    }, INDEX_CONFIG);
+    indexHistory = built.series.map((s) => ({ ...s, total: s.level }));
   }
-  const indexHistory = Object.keys(totals)
-    .filter((d) => counts[d] === holdings.length)
-    .sort()
-    .map((date) => ({ date, total: Math.round(totals[date] * 100) / 100 }));
+
+  // MARKET HEALTH. Computed over every tracked card, not just the fifty in the
+  // index, and deliberately NOT gated on set age: the under-one-year bucket is
+  // the most informative row in the table, because that is where a supply story
+  // shows up first. A level alone cannot say how widespread a move is.
+  const asOf = seriesDates.length ? seriesDates[seriesDates.length - 1] : null;
+  const health = asOf ? healthMetrics(cards, asOf) : null;
+  const ageGradient = health ? ageGradientVerdict(health.by_age) : null;
+
+  const holdings = cards
+    .filter((c) => members.has(c.key))
+    .map((c) => ({ ...c.card, set_name: c.set_name, era: c.era, release_date: c.release_date }));
+  const seriesExcludes = holdings
+    .filter((c) => !(c.history || []).some((pt) => typeof pt.price === "number"))
+    .map((c) => c.name);
+
   const top = holdings
     .filter((c) => typeof c.price === "number")
     .sort((a, b) => b.price - a.price)
@@ -574,6 +654,19 @@ function buildTeaser(payload) {
     holdingsCount: holdings.length,
     setsCount: (payload.sets || []).length,
     indexHistory,
+    indexBasis: {
+      method: "chain-linked equal-weighted trimmed-mean returns",
+      baseLevel: INDEX_BASE_LEVEL,
+      baseDate: seriesDates[0] || null,
+      trimFraction: INDEX_CONFIG.TRIM_FRACTION,
+      minReprices30d: INDEX_CONFIG.MIN_REPRICES_30D,
+      maxPerSet: INDEX_CONFIG.MAX_PER_SET,
+      constituents: INDEX_CONFIG.CONSTITUENTS,
+    },
+    reconstitutions,
+    health,
+    ageGradient,
+    seriesExcludes,
     topHoldings: top,
     sets: [],
     lockedNote: `Showing the index value and the top ${TEASER_TOP_N} of ${holdings.length} holdings. The full holdings table, per-card 90-day price history and the ${(payload.sets || []).length}-set candidate pool are for Tome Edge subscribers.`,
@@ -643,7 +736,7 @@ async function processBatch(env, resume) {
 
   const refs = flattenRefs(progress.sets);
   const total = refs.length;
-  const slice = refs.slice(progress.offset, progress.offset + CARDS_PER_SLICE);
+  const slice = refs.slice(progress.offset, progress.offset + BATCH_SIZE);
 
   // Overlap guard: cron ticks are a minute apart and a slice normally takes
   // 25-45 s, but a slow JustTCG day could push one past the next tick. Two
@@ -657,50 +750,11 @@ async function processBatch(env, resume) {
     await kvPutWithRetry(env.CHASE_INDEX_KV, KEY_PROGRESS, JSON.stringify(progress));
   }
 
-  // Write a refreshed card back where it came from. Resolving the live array
-  // per ref keeps this correct for both snapshot shapes.
-  const writeBack = (ref, card) => { setCards(progress.sets[ref.si])[ref.ci] = card; };
-
-  const sliceCards = slice.map((ref) => setCards(progress.sets[ref.si])[ref.ci]);
-  const refOf = new Map();
-  slice.forEach((ref, i) => refOf.set(sliceCards[i], ref));
-
-  const { batchable, unbatchable } = buildBatchBody(sliceCards, BATCH_DEFAULTS);
-
-  for (const group of chunk(batchable, CARDS_PER_REQUEST)) {
-    const { items } = buildBatchBody(group, BATCH_DEFAULTS);
+  for (const ref of slice) {
+    const set = progress.sets[ref.si];
+    const card = set.top_5[ref.ci];
     try {
-      const json = await justtcgBatch(env, items);
-      const { updated, failures, unexpected } = applyBatchResponse(group, json.data || [], BATCH_DEFAULTS);
-      // `updated` is positionally aligned with `group`; the response itself is
-      // reconciled by card id inside applyBatchResponse, because the batch
-      // endpoint promises neither order nor completeness.
-      updated.forEach((card, i) => writeBack(refOf.get(group[i]), card));
-      progress.failures.push(...failures);
-      if (unexpected.length) {
-        progress.failures.push(`batch returned ${unexpected.length} id(s) that were not requested`);
-      }
-      const usage = readUsage(json);
-      if (usage.monthlyRemaining != null) progress.usage = usage;
-    } catch (err) {
-      // The whole request failed. Carry every card in it forward rather than
-      // losing a day for 100 cards at once.
-      for (const card of group) {
-        const ref = refOf.get(card);
-        progress.failures.push(`${card.name} (${ref.setName}): ${err.message}`);
-        writeBack(ref, carryForward(card));
-      }
-    }
-  }
-
-  // Cards with no upstream id cannot be batched -- the endpoint takes ids, not
-  // names -- so they keep the single-card resolve-then-GET path. After seeding
-  // from the wide enumeration this should be empty; it is here so that if it is
-  // not, those cards are still refreshed instead of quietly skipped.
-  for (const card of unbatchable) {
-    const ref = refOf.get(card);
-    try {
-      writeBack(ref, await refreshCard(env, card, ref.setName));
+      set.top_5[ref.ci] = await refreshCard(env, card, ref.setName);
     } catch (err) {
       progress.failures.push(`${card.name} (${ref.setName}): ${err.message}`);
       // Carry the last known price forward so the index value series stays
@@ -708,7 +762,7 @@ async function processBatch(env, resume) {
       // point there; before 2026-10-09 a single JustTCG 503 left the newest
       // days with 49 of 50 points and the published index silently lagged by
       // a day or two (last_updated said Oct 8, the series ended Oct 6).
-      writeBack(ref, carryForward(card));
+      set.top_5[ref.ci] = carryForward(card);
     }
   }
   progress.offset += slice.length;
@@ -732,6 +786,7 @@ async function processBatch(env, resume) {
     failed: progress.failures.length,
     failureRate: Math.round(failureRate * 100) / 100,
     sampleFailures: progress.failures.slice(0, 5),
+    ...holdingsHealth(progress.sets, progress.today),
   };
 
   // Guard: a run where most cards failed (bad/expired API key, JustTCG
@@ -759,8 +814,8 @@ async function processBatch(env, resume) {
     sets: progress.sets,
     note:
       `Auto-refreshed ${progress.today} via JustTCG (condition=${CONDITION}, ` +
-      `priceHistoryDuration=${PRICE_HISTORY_DURATION}), ${total} cards refreshed in ` +
-      `POST batches of ${CARDS_PER_REQUEST}, ${CARDS_PER_SLICE} cards per cron tick. ` +
+      `priceHistoryDuration=${PRICE_HISTORY_DURATION}), processed in batches of ` +
+      `${BATCH_SIZE} to stay under Cloudflare's per-invocation subrequest limit. ` +
       `Eligibility gate: ${SET_ELIGIBILITY_DAYS} days. Max ${MAX_GOLD_PER_SET} gold per set.` +
       (progress.failures.length
         ? ` ${progress.failures.length} card(s) failed to refresh and kept their last known price: ${progress.failures.slice(0, 5).join("; ")}${progress.failures.length > 5 ? "..." : ""}`
@@ -780,7 +835,44 @@ async function processBatch(env, resume) {
   }
   await kvPutWithRetry(env.CHASE_INDEX_KV, KEY_LAST_STATUS, JSON.stringify({ ...status, published: true, publishRetries }));
   await env.CHASE_INDEX_KV.delete(KEY_PROGRESS);
+  try { await mirrorChaseIndex(env, payload); } catch (err) { console.error("D1 mirror failed", err); }
   return { done: true, total, published: true, publishRetries, payload };
+}
+
+// -- Routine mirror (D1) ---------------------------------------------------------
+// The scheduled Claude routines (Spike Reports, Tome Cards tiles, morning health
+// check) can't reach *.workers.dev from their sandbox but can query D1 through the
+// Cloudflare connector. Whenever a published payload isn't in D1 yet, copy the
+// same public (teaser) response GET /api/chase-index serves without a key into the
+// tome-routine-data database (binding ROUTINE_DB). Only the teaser goes in: the
+// full holdings payload stays behind the subscriber gate. Without the binding this
+// is a no-op. Schema: dashboards/routine-data/migrations/0001_init.sql.
+async function mirrorChaseIndex(env, payload) {
+  if (!env.ROUTINE_DB || !env.CHASE_INDEX_KV) return { skipped: true };
+  if (!payload) {
+    const cached = await env.CHASE_INDEX_KV.get(CACHE_KEY_LATEST);
+    if (!cached) return { skipped: true, reason: "no published payload in KV" };
+    payload = JSON.parse(cached);
+  }
+  const forDate = String(payload.last_updated || "");
+  if (!forDate) return { skipped: true, reason: "payload has no last_updated" };
+  const teaser = buildTeaser(payload);
+  const body = JSON.stringify(teaser);
+  const existing = await env.ROUTINE_DB.prepare(
+    "SELECT body FROM feed_snapshots WHERE feed = 'tcg.chase_index' AND league = '' AND for_date = ?1"
+  ).bind(forDate).first();
+  if (existing && existing.body === body) return { skipped: true, reason: "already mirrored", forDate };
+  const now = new Date().toISOString();
+  await env.ROUTINE_DB.batch([
+    env.ROUTINE_DB.prepare(
+      `INSERT INTO feed_snapshots (feed, league, for_date, captured_at, status, body, last_error, last_error_at)
+       VALUES ('tcg.chase_index', '', ?1, ?2, 200, ?3, NULL, NULL)
+       ON CONFLICT (feed, league, for_date) DO UPDATE SET captured_at = excluded.captured_at, status = 200, body = excluded.body, last_error = NULL, last_error_at = NULL`
+    ).bind(forDate, now, body),
+    env.ROUTINE_DB.prepare("INSERT OR REPLACE INTO mirror_runs (worker, ran_at, ok, detail) VALUES ('tome-tcg', ?1, 1, ?2)")
+      .bind(now, JSON.stringify({ forDate, indexPoints: teaser.indexHistory.length, lastIndexDate: teaser.indexHistory.slice(-1)[0]?.date || null })),
+  ]);
+  return { mirrored: true, forDate };
 }
 
 export default {
@@ -825,6 +917,13 @@ export default {
       return new Response(JSON.stringify(status || { note: "no refresh has run yet" }), { headers: corsHeaders });
     }
 
+    if (url.pathname === "/api/mirror" && request.method === "POST") {
+      if (!checkAdminToken(request, env)) {
+        return new Response(JSON.stringify({ error: "Invalid or missing admin token." }), { status: 401, headers: corsHeaders });
+      }
+      return new Response(JSON.stringify(await mirrorChaseIndex(env)), { headers: corsHeaders });
+    }
+
     if (url.pathname === "/api/refresh" && request.method === "POST") {
       const resume = url.searchParams.get("resume") === "1";
       // The admin token works for both; the per-run chain nonce only for
@@ -858,6 +957,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
+    ctx.waitUntil(mirrorChaseIndex(env).catch((err) => console.error("D1 mirror failed", err)));
     // One tick per minute during RUN_WINDOW_UTC_HOUR. Each tick: if a run is
     // in progress, do its next slice (the tick that does the last slice also
     // publishes); if today's run is already published, do nothing; if no run

@@ -42,6 +42,36 @@ h3.era-heading:first-of-type { margin-top: 8px; }
 .teaser-banner { border: 1px solid rgba(212,167,44,0.6); background: rgba(212,167,44,0.08); border-radius: 8px; padding: 14px 16px; margin: 12px 0 24px; font-size: 0.9rem; line-height: 1.5; }
 .teaser-banner a { color: #d4a72c; }
 .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+/* Health modules. Each is a self-contained card carrying its own title, as-of
+   date and source line, so a screenshot of any single module is publishable
+   without cropping or captioning. The repeated meta rows are deliberate. */
+.module { border: 1px solid #1c2622; border-radius: 10px; padding: 22px 24px 16px; margin: 28px 0; background: #0c1210; }
+.module-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+.module-title { font-family: 'EB Garamond', Georgia, serif; font-size: 1.45rem; color: #d4a72c; margin: 0; }
+.module-meta { font-size: 0.72rem; color: #8fa89f; text-transform: uppercase; letter-spacing: 0.05em; }
+.module-source { font-size: 0.68rem; color: #4a554f; margin-top: 16px; border-top: 1px solid #141c19; padding-top: 10px; }
+.module-note { font-size: 0.78rem; color: #8fa89f; margin: 12px 0 0; max-width: 760px; line-height: 1.5; }
+.verdict-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-bottom: 22px; }
+.verdict { border-left: 2px solid #1c2622; padding-left: 12px; }
+.verdict-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: #8fa89f; margin-bottom: 4px; }
+.verdict-value { font-family: 'EB Garamond', Georgia, serif; font-size: 1.9rem; line-height: 1.1; }
+.verdict-sub { font-size: 0.7rem; color: #6b7d76; margin-top: 3px; }
+.verdict-value.up, .bar-num.up { color: #3ea86b; }
+.verdict-value.down, .bar-num.down { color: #c0392b; }
+.verdict-value.flat, .bar-num.flat { color: #8fa89f; }
+.module-chart { max-width: 900px; height: 320px; }
+.bar-row { display: grid; grid-template-columns: 130px 1fr 72px 56px; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #141c19; font-size: 0.82rem; }
+.bar-row:last-child { border-bottom: none; }
+.bar-label { color: #c8d4cf; }
+.bar-track { background: #141c19; height: 16px; border-radius: 3px; position: relative; overflow: hidden; }
+.bar-zero { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #2a3632; }
+.bar-fill { position: absolute; top: 0; bottom: 0; }
+.bar-num { text-align: right; font-variant-numeric: tabular-nums; }
+.bar-dim { text-align: right; color: #6b7d76; font-size: 0.74rem; font-variant-numeric: tabular-nums; }
+.bars-head { display: grid; grid-template-columns: 130px 1fr 72px 56px; gap: 10px; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.05em; color: #6b7d76; padding-bottom: 6px; }
+.bars-head span:nth-child(3), .bars-head span:nth-child(4) { text-align: right; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+@media (max-width: 860px) { .split { grid-template-columns: 1fr; gap: 22px; } .verdict-strip { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) {
   .page-wrap { padding: 16px 12px 32px; }
   .hdr { padding: 0 12px; gap: 8px; }
@@ -123,6 +153,36 @@ th { color: #d4a72c; text-transform: uppercase; font-size: 0.7rem; letter-spacin
 <p style="font-size:0.7rem;color:#6b7d76;margin-top:-8px;">Powered by Tome Analytics</p>
 <p class="explainer">This index tracks the top 50 US English Pokemon chase cards — the rarest,
 highest-value chase pulls — from modern and current-era sets, spanning XY forward.</p>
+
+<section class="module" id="health-module">
+<div class="module-head">
+<h2 class="module-title">Is modern Pokemon healthy right now?</h2>
+<span class="module-meta" id="health-asof"></span>
+</div>
+<div class="verdict-strip" id="verdict-strip"></div>
+<div class="module-chart"><canvas id="divergenceChart"></canvas></div>
+<p class="module-note" id="divergence-note"></p>
+<div class="module-source">Tome Collective &middot; Tome Analytics &middot; prices from JustTCG</div>
+</section>
+
+<section class="module" id="gradient-module">
+<div class="module-head">
+<h2 class="module-title">Where it is happening</h2>
+<span class="module-meta" id="gradient-verdict"></span>
+</div>
+<div class="split">
+<div>
+<div class="bars-head"><span>By set age</span><span></span><span>Median</span><span>Cards</span></div>
+<div id="age-gradient"></div>
+</div>
+<div>
+<div class="bars-head"><span>By price</span><span></span><span>Median</span><span>Cards</span></div>
+<div id="price-tiers"></div>
+</div>
+</div>
+<p class="module-note" id="gradient-note"></p>
+<div class="module-source">Tome Collective &middot; Tome Analytics &middot; prices from JustTCG</div>
+</section>
 
 <h2>Index Trend</h2>
 <div class="index-stats" id="index-stats"></div>
@@ -672,6 +732,7 @@ function renderTeaser(data) {
     tbody.appendChild(row);
   });
   indexHistory = (data.indexHistory || []).map(p => ({ date: p.date, total: p.total }));
+  renderHealth(data);
   updateTimeframeAvailability();
   updateChartCaption();
   renderStats();
@@ -745,6 +806,15 @@ tbody.appendChild(row);
 // A holding with no history at all (unresolved at JustTCG) is left out of
 // the trend line rather than blanking it; the Worker reports such cards in
 // /api/refresh-status.unresolved so they get pinned.
+// THE SERVER OWNS THE SERIES NOW. The Worker publishes a chain-linked,
+// equal-weighted, trimmed-mean index (see worker/index-math.js). Recomputing a
+// price sum here would draw a different line than the public teaser draws for
+// the same day -- the kind of quiet disagreement nobody notices until a reader
+// screenshots both. The sum below survives only as a fallback for a payload old
+// enough to predate the rewrite.
+if (Array.isArray(data.indexHistory) && data.indexHistory.length) {
+indexHistory = data.indexHistory.map(p => ({ date: p.date, total: p.total !== undefined ? p.total : p.level }));
+} else {
 const seriesCards = indexCards.filter(card => (card.history || []).some(p => typeof p.price === "number"));
 const cardPrices = seriesCards.map(card => {
 const m = {};
@@ -762,7 +832,9 @@ if (lastKnown[i] === null) complete = false; else total += lastKnown[i];
 });
 if (complete) indexHistory.push({ date, total });
 });
+}
 
+renderHealth(data);
 updateTimeframeAvailability();
 updateChartCaption();
 renderStats();
@@ -891,6 +963,167 @@ document.getElementById("history-section").innerHTML = '<p class="history-empty"
   var authVia = (typeof SUB_ID !== 'undefined' && SUB_ID) ? 'subscription' : (hasKey ? 'key' : 'none');
   posthog.register({ dashboard: 'chase-index', tier: hasKey ? 'vault' : 'none', access: hasKey ? 'member' : 'locked', auth_via: authVia });
 })();
+
+// ---------------------------------------------------------------------------
+// MARKET HEALTH
+//
+// The level answers "what is it worth". These answer "what is happening", and
+// the second is the question a collector actually has. A level alone could not
+// have caught the fault this index shipped with for six months: a handful of
+// expensive cards carrying the number while the median card ground down. The
+// divergence chart is the picture that makes that visible.
+//
+// Everything here is computed in the Worker (worker/health.js) and arrives as
+// numbers. Nothing is recomputed in the browser, deliberately -- the page and
+// the API must never be able to disagree about the same day.
+// ---------------------------------------------------------------------------
+let divergenceChart = null;
+
+function hSign(n) { return n > 0.0005 ? "up" : n < -0.0005 ? "down" : "flat"; }
+function hPct(n, dp) { return (n > 0 ? "+" : "") + n.toFixed(dp === undefined ? 2 : dp) + "%"; }
+
+function renderHealth(data) {
+  const h = data.health;
+  const strip = document.getElementById("verdict-strip");
+  if (!h || !strip) return;
+  const idx = data.indexHistory || [];
+  const breadth = data.breadthHistory || [];
+
+  document.getElementById("health-asof").textContent =
+    "As of " + h.as_of + " \u00b7 " + h.measured + " of " + h.tracked + " cards measured \u00b7 " +
+    h.window_days + "-day window";
+
+  // Read the 7-day move off the published series rather than recomputing it,
+  // so the tile cannot drift from what the API reports.
+  const last = idx[idx.length - 1];
+  const prior = idx[idx.length - 8];
+  const wk = (last && prior && prior.level) ? ((last.level - prior.level) / prior.level) * 100 : null;
+  const money = (n) => "$" + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  const tiles = [
+    { label: "Index", value: last ? money(last.level) : "\u2014",
+      cls: wk === null ? "flat" : hSign(wk),
+      sub: wk === null ? "" : hPct(wk) + " over 7 days" },
+    { label: "Cards rising", value: h.breadth_rising_pct === null ? "\u2014" : h.breadth_rising_pct.toFixed(1) + "%",
+      cls: h.breadth_rising_pct === null ? "flat" : hSign(h.breadth_rising_pct - 50),
+      sub: h.advancers + " up, " + h.decliners + " down" },
+    { label: "Median card", value: h.median_change_pct === null ? "\u2014" : hPct(h.median_change_pct),
+      cls: h.median_change_pct === null ? "flat" : hSign(h.median_change_pct),
+      sub: "typical card, 7 days" },
+    { label: "Activity", value: h.median_reprices_30d === null ? "\u2014" : h.median_reprices_30d + "/30",
+      cls: "flat",
+      sub: h.quiet_share_pct === null ? "" : h.quiet_share_pct + "% barely quoted" },
+  ];
+  strip.innerHTML = tiles.map(function (t) {
+    return '<div class="verdict"><div class="verdict-label">' + t.label + '</div>' +
+      '<div class="verdict-value ' + t.cls + '">' + t.value + '</div>' +
+      '<div class="verdict-sub">' + t.sub + '</div></div>';
+  }).join("");
+
+  renderDivergence(idx, breadth);
+  renderBars("age-gradient", h.by_age);
+  renderBars("price-tiers", h.by_price_tier);
+
+  const g = data.ageGradient;
+  if (g) {
+    document.getElementById("gradient-verdict").textContent = g.verdict;
+    const notes = {
+      "supply digestion": "Newest sets are falling hardest and the gradient is clean. That is money rotating toward new product, not demand leaving the hobby.",
+      "inverted": "Older sets are falling harder than newer ones. That is not a supply story, and it is the more serious of the two shapes.",
+      "mixed": "The buckets differ but do not slope with age, so there is no age story this week in either direction.",
+      "flat": "No meaningful difference by set age this week.",
+      "insufficient": "Not enough buckets measured to say anything about age."
+    };
+    document.getElementById("gradient-note").textContent = notes[g.verdict] || "";
+  }
+}
+
+// Bars run out from a centre zero so direction reads before the number does.
+// Width scales to the largest magnitude present rather than a fixed range, so a
+// quiet week and a violent one are both legible.
+function renderBars(elId, rows) {
+  const el = document.getElementById(elId);
+  if (!el || !Array.isArray(rows)) return;
+  let max = 0.5;
+  rows.forEach(function (r) { max = Math.max(max, Math.abs(r.median || 0)); });
+  el.innerHTML = rows.map(function (r) {
+    const v = r.median || 0;
+    const w = (Math.abs(v) / max) * 50;
+    const side = v >= 0
+      ? "left:50%;width:" + w + "%;background:#3ea86b"
+      : "right:50%;width:" + w + "%;background:#c0392b";
+    return '<div class="bar-row">' +
+      '<span class="bar-label">' + r.label + '</span>' +
+      '<span class="bar-track"><span class="bar-zero"></span><span class="bar-fill" style="' + side + '"></span></span>' +
+      '<span class="bar-num ' + hSign(v) + '">' + hPct(v) + '</span>' +
+      '<span class="bar-dim">' + r.cards + '</span></div>';
+  }).join("");
+}
+
+// THE DIVERGENCE CHART. Level on the left axis, share of cards rising on the
+// right against a 50% midline. Gold holding up while blue sits well below 50
+// means a few names are carrying the index -- which is what happened here.
+function renderDivergence(idx, breadth) {
+  const canvas = document.getElementById("divergenceChart");
+  if (!canvas || !idx.length || typeof Chart === "undefined") return;
+  const byDate = {};
+  breadth.forEach(function (b) { byDate[b.date] = b.breadth_rising_pct; });
+  const cutoff = new Date(Date.now() - 90 * 86400000).toISOString().slice(0, 10);
+  const pts = idx.filter(function (p) { return p.date >= cutoff; });
+  if (!pts.length) return;
+
+  // A payload from before breadthSeries shipped has no breadth to draw. Show the
+  // level alone rather than a legend entry and an axis for a line that is not
+  // there -- an empty series reads as "breadth was zero", which is a lie.
+  const breadthPts = pts.map(function (p) { return byDate[p.date] === undefined ? null : byDate[p.date]; });
+  const hasBreadth = breadthPts.some(function (v) { return v !== null; });
+
+  const datasets = [
+    { label: "Index level", data: pts.map(function (p) { return p.level; }), yAxisID: "y",
+      borderColor: "#d4a72c", backgroundColor: "rgba(212,167,44,0.08)",
+      borderWidth: 2, pointRadius: 0, tension: 0.25, fill: true },
+  ];
+  if (hasBreadth) {
+    datasets.push({ label: "Cards rising (%)", data: breadthPts,
+      yAxisID: "y1", borderColor: "#5fa8d3", borderWidth: 1.5, pointRadius: 0,
+      tension: 0.25, spanGaps: true, borderDash: [4, 3] });
+  }
+
+  if (divergenceChart) divergenceChart.destroy();
+  divergenceChart = new Chart(canvas.getContext("2d"), {
+    type: "line",
+    data: { labels: pts.map(function (p) { return p.date; }), datasets: datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { labels: { color: "#8fa89f", boxWidth: 12, font: { size: 11 } } },
+        tooltip: { callbacks: { label: function (c) {
+          return c.dataset.yAxisID === "y1"
+            ? "Cards rising: " + (c.parsed.y === null ? "n/a" : c.parsed.y.toFixed(1) + "%")
+            : "Index: $" + c.parsed.y.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        } } },
+      },
+      scales: {
+        x: { ticks: { color: "#6b7d76", maxTicksLimit: 8, font: { size: 10 } }, grid: { color: "#141c19" } },
+        y: { position: "left", ticks: { color: "#d4a72c", font: { size: 10 },
+             callback: function (v) { return "$" + (v / 1000).toFixed(1) + "k"; } }, grid: { color: "#141c19" } },
+        y1: { display: hasBreadth, position: "right", min: 0, max: 100,
+              ticks: { color: "#5fa8d3", font: { size: 10 },
+              callback: function (v) { return v + "%"; } }, grid: { drawOnChartArea: false } },
+      },
+    },
+  });
+
+  document.getElementById("divergence-note").textContent = hasBreadth
+    ? "Gold is the index level; the dashed blue line is the share of tracked cards that rose over the " +
+      "trailing week, against a 50% midline. The two moving together is a market doing one thing. The " +
+      "level holding up while blue sits well below 50 means a handful of expensive cards are carrying " +
+      "it \u2014 which is what this index did, unseen, for most of the autumn."
+    : "Gold is the index level. The breadth line is not in this payload yet; it appears once the " +
+      "Worker has published a breadth series alongside the level.";
+}
+
 </script>
 </body>
 </html>

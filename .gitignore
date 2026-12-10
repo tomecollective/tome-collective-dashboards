@@ -5,3 +5,13 @@ package-lock.json
 *.patch
 Claude outputs/
 Claude outputs/
+
+# Build artifacts from the worker test harnesses. These are temp copies of
+# index.js with a JSON import attribute added; some checkouts sit on a mount
+# that refuses unlink, so they get left behind rather than cleaned up.
+dashboards/tcg/worker/_index.test-copy.mjs
+dashboards/tcg/worker/_index.health-copy.mjs
+
+# Pre-change snapshots kept beside the file while a migration is in flight.
+*.before-health
+*.before-wide
