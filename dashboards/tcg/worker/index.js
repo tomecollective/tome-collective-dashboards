@@ -690,7 +690,7 @@ function buildTeaser(payload) {
     seriesExcludes,
     topHoldings: top,
     sets: [],
-    lockedNote: `Showing the index value and the top ${TEASER_TOP_N} of ${holdings.length} holdings. The full holdings table, per-card 90-day price history and the ${(payload.sets || []).length}-set candidate pool are for Tome Edge subscribers.`,
+    lockedNote: `Showing the index value and the top ${TEASER_TOP_N} of ${holdings.length} holdings. The full holdings table, per-card 90-day price history and the ${(payload.sets || []).length}-set candidate pool are for Tome Vault subscribers.`,
   };
 }
 

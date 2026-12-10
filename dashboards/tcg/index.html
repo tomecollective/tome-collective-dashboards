@@ -235,7 +235,7 @@ not recommend buying, selling, or holding any card based on this index.</p>
 </table>
 </div>
 <div id="teaser-banner" class="teaser-banner" style="display:none">
-  <strong>Tome Edge subscribers see the full index.</strong>
+  <strong>Tome Vault subscribers see the full index.</strong>
   <span id="teaser-detail"></span>
   Open this page from the link inside your subscriber post (it carries your access key), or subscribe at
   <a href="https://tomecollective.com" target="_blank" rel="noopener">tomecollective.com</a>.
@@ -766,7 +766,7 @@ function renderTeaser(data) {
   banner.style.display = "block";
   document.getElementById("teaser-detail").textContent = (SUB_KEY || SUB_ID)
     ? " Your access on this link is no longer valid -- log in on read.tomecollective.com and open the index again from the Dashboards page."
-    : ` ${data.lockedNote || ""}`;
+    : ` ${String(data.lockedNote || "").replace(/Tome Edge/g, "Tome Vault")}`;
   document.getElementById("pool-section").style.display = "none";
   document.getElementById("export-csv-btn").style.display = "none";
 }
