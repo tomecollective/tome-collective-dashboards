@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tome Vault: Pokemon Chase Modern EN 50</title><link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>TCG Market Health &middot; Tome Collective</title><link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;600&display=swap" rel="stylesheet">
@@ -72,6 +72,16 @@ h3.era-heading:first-of-type { margin-top: 8px; }
 .bars-head span:nth-child(3), .bars-head span:nth-child(4) { text-align: right; }
 .split { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
 @media (max-width: 860px) { .split { grid-template-columns: 1fr; gap: 22px; } .verdict-strip { grid-template-columns: 1fr 1fr; } }
+.game-toggle { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.game-toggle button { background: transparent; border: 1px solid #1c2622; color: #8fa89f; padding: 6px 14px; border-radius: 20px; font-size: 0.8rem; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 7px; }
+.game-toggle button .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: 0.35; }
+.game-toggle button.on { color: #f5f5f0; border-color: #3a4a44; }
+.game-toggle button.on .dot { opacity: 1; }
+.game-toggle button:disabled { opacity: 0.35; cursor: not-allowed; }
+.layer-toggle { display: flex; gap: 8px; margin: 0 0 14px; }
+.layer-toggle button { background: transparent; border: 1px solid #1c2622; color: #6b7d76; padding: 4px 11px; border-radius: 4px; font-size: 0.72rem; cursor: pointer; font-family: inherit; }
+.layer-toggle button.on { background: #1c2622; color: #f5f5f0; }
+.market-empty { color: #6b7d76; font-size: 0.85rem; padding: 28px 0; }
 @media (max-width: 600px) {
   .page-wrap { padding: 16px 12px 32px; }
   .hdr { padding: 0 12px; gap: 8px; }
@@ -141,18 +151,33 @@ th { color: #d4a72c; text-transform: uppercase; font-size: 0.7rem; letter-spacin
     <span class="hdr-name">Tome Collective</span>
   </div>
   <div class="hdr-div"></div>
-  <span class="hdr-product">Tome Vault: Pokemon Chase Modern EN 50</span>
+  <span class="hdr-product">TCG Market Health</span>
   <div class="hdr-right">
     <span class="hdr-pill">Vault</span>
   </div>
 </div>
 <div class="page-wrap">
-<div class="pg-eye">Tome Collective &middot; Pokemon TCG &middot; Chase Index</div>
-<h1>Tome Vault: Pokemon Chase Modern EN 50</h1>
+<div class="pg-eye">Tome Collective &middot; Tome Analytics &middot; Market Health</div>
+<h1>TCG Market Health</h1>
 <p class="subtitle" id="subtitle">Pokemon TCG chase card index, XY forward.</p>
 <p style="font-size:0.7rem;color:#6b7d76;margin-top:-8px;">Powered by Tome Analytics</p>
 <p class="explainer">This index tracks the top 50 US English Pokemon chase cards — the rarest,
 highest-value chase pulls — from modern and current-era sets, spanning XY forward.</p>
+
+<section class="module" id="market-module">
+<div class="module-head">
+<h2 class="module-title">Is it Pokemon, or is it trading cards?</h2>
+<span class="module-meta" id="market-meta"></span>
+</div>
+<div class="game-toggle" id="game-toggle"></div>
+<div class="layer-toggle" id="layer-toggle">
+<button data-layer="index" class="on">Index level</button>
+<button data-layer="breadth">Cards rising</button>
+</div>
+<div class="module-chart"><canvas id="marketChart"></canvas></div>
+<p class="module-note" id="market-note"></p>
+<div class="module-source">Tome Collective &middot; Tome Analytics &middot; prices from JustTCG</div>
+</section>
 
 <section class="module" id="health-module">
 <div class="module-head">
@@ -1127,6 +1152,148 @@ function renderDivergence(idx, breadth) {
       "Worker has published a breadth series alongside the level.";
 }
 
+
+// ---------------------------------------------------------------------------
+// CROSS-GAME OVERLAY
+//
+// Three lines on one axis are only worth drawing if they were built the same
+// way, so these come from tome-proxy's /market endpoint, where all three games
+// are computed from the daily price store with identical rules and rebased to
+// 100. The Chase 50 below is a different thing -- curated, Pokemon only, far
+// deeper history -- and is deliberately NOT one of these lines.
+// ---------------------------------------------------------------------------
+const MARKET_URL = "https://tome-proxy.tomecollective.workers.dev/market";
+const GAME_COLOURS = { "pokemon": "#d4a72c", "disney-lorcana": "#5fa8d3", "one-piece-card-game": "#c0603a" };
+let marketChart = null, marketData = null;
+let marketOn = {};
+let marketLayer = "index";
+
+async function loadMarket() {
+  if (!document.getElementById("market-module")) return;
+  let data;
+  try {
+    const res = await fetch(MARKET_URL, { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    data = await res.json();
+  } catch (e) {
+    // The endpoint 503s until the first daily run has written a snapshot. Say so
+    // plainly rather than leaving an empty frame that looks broken.
+    document.getElementById("market-note").innerHTML =
+      '<span class="market-empty">Cross-game data is written by the daily run at 10:00 UTC. ' +
+      'It will appear here after the next one.</span>';
+    document.getElementById("game-toggle").style.display = "none";
+    document.getElementById("layer-toggle").style.display = "none";
+    return;
+  }
+  marketData = data;
+  const games = Object.keys(data.games || {});
+  const drawable = games.filter(function (g) { return !data.games[g].insufficient; });
+  // Default to Pokemon alone: deepest series, and the rest of this page is Pokemon.
+  marketOn = {};
+  drawable.forEach(function (g) { marketOn[g] = (g === "pokemon"); });
+  if (drawable.length && !drawable.some(function (g) { return marketOn[g]; })) marketOn[drawable[0]] = true;
+
+  document.getElementById("market-meta").textContent =
+    "As of " + (data.as_of || "?") + " \u00b7 rebased to 100 at " + (data.base_date || "?") +
+    " \u00b7 top " + data.constituents + " by price per game";
+
+  const toggle = document.getElementById("game-toggle");
+  toggle.innerHTML = games.map(function (g) {
+    const info = data.games[g];
+    const dis = info.insufficient ? " disabled" : "";
+    const title = info.insufficient
+      ? info.label + ": only " + info.days + " days of history so far"
+      : info.label + ": " + info.tracked + " cards";
+    return '<button data-game="' + g + '"' + dis + ' title="' + title + '" class="' +
+      (marketOn[g] ? "on" : "") + '" style="color:' + (GAME_COLOURS[g] || "#8fa89f") + '">' +
+      '<span class="dot"></span>' + info.label + (info.insufficient ? " \u2014 not enough history" : "") +
+      '</button>';
+  }).join("");
+  toggle.querySelectorAll("button:not([disabled])").forEach(function (b) {
+    b.addEventListener("click", function () {
+      const g = b.getAttribute("data-game");
+      marketOn[g] = !marketOn[g];
+      b.classList.toggle("on", marketOn[g]);
+      renderMarket();
+    });
+  });
+  document.getElementById("layer-toggle").querySelectorAll("button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      marketLayer = b.getAttribute("data-layer");
+      document.getElementById("layer-toggle").querySelectorAll("button").forEach(function (x) {
+        x.classList.toggle("on", x === b);
+      });
+      renderMarket();
+    });
+  });
+  renderMarket();
+}
+
+function renderMarket() {
+  if (!marketData) return;
+  const canvas = document.getElementById("marketChart");
+  if (!canvas || typeof Chart === "undefined") return;
+  const chosen = Object.keys(marketOn).filter(function (g) { return marketOn[g]; });
+
+  // Union of dates across the chosen games, so a shorter series does not
+  // truncate a longer one -- it just starts later on the same axis.
+  const dateSet = {};
+  chosen.forEach(function (g) {
+    const rows = marketLayer === "index" ? marketData.games[g].index : marketData.games[g].breadth;
+    (rows || []).forEach(function (r) { dateSet[r.date] = true; });
+  });
+  const labels = Object.keys(dateSet).sort();
+
+  const datasets = chosen.map(function (g) {
+    const info = marketData.games[g];
+    const rows = marketLayer === "index" ? info.index : info.breadth;
+    const by = {};
+    (rows || []).forEach(function (r) { by[r.date] = marketLayer === "index" ? r.level : r.rising; });
+    return {
+      label: info.label,
+      data: labels.map(function (d) { return by[d] === undefined ? null : by[d]; }),
+      borderColor: GAME_COLOURS[g] || "#8fa89f",
+      backgroundColor: "transparent",
+      borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: true,
+    };
+  });
+
+  if (marketChart) marketChart.destroy();
+  marketChart = new Chart(canvas.getContext("2d"), {
+    type: "line",
+    data: { labels: labels, datasets: datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { labels: { color: "#8fa89f", boxWidth: 12, font: { size: 11 } } },
+        tooltip: { callbacks: { label: function (c) {
+          return c.dataset.label + ": " + (c.parsed.y === null ? "n/a"
+            : marketLayer === "index" ? c.parsed.y.toFixed(1) : c.parsed.y.toFixed(1) + "%");
+        } } },
+      },
+      scales: {
+        x: { ticks: { color: "#6b7d76", maxTicksLimit: 8, font: { size: 10 } }, grid: { color: "#141c19" } },
+        y: marketLayer === "index"
+          ? { ticks: { color: "#8fa89f", font: { size: 10 } }, grid: { color: "#141c19" } }
+          : { min: 0, max: 100, ticks: { color: "#8fa89f", font: { size: 10 },
+              callback: function (v) { return v + "%"; } }, grid: { color: "#141c19" } },
+      },
+    },
+  });
+
+  const named = chosen.map(function (g) { return marketData.games[g].label; }).join(", ") || "nothing";
+  document.getElementById("market-note").textContent = marketLayer === "index"
+    ? "Every game is rebased to 100 on " + (marketData.base_date || "the shared start date") +
+      ", so the lines show relative movement rather than price. Showing " + named + ". " +
+      "Three games falling together is the hobby; one falling alone is that game's own supply story."
+    : "The share of each game's tracked cards that rose over the trailing week, against a 50% midline. " +
+      "Showing " + named + ". Breadth turning before the level does is the shape worth watching.";
+}
+
+
+// Start the overlay from the block that defines it. See the note above.
+loadMarket();
 </script>
 </body>
 </html>

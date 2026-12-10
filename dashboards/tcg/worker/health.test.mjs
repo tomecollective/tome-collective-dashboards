@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HEALTH_DEFAULTS, median, measureCards, healthMetrics, ageGradientVerdict, breadthSeries } from "./health.js";
+import { HEALTH_DEFAULTS, median, measureCards, healthMetrics, ageGradientVerdict, breadthSeries } from "../../shared/health.js";
 
 const card = (key, opts) => ({
   key, set_name: opts.set || "s", era: opts.era, release_date: opts.release,

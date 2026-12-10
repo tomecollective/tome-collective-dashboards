@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   INDEX_DEFAULTS, cleanHistory, repriceCount, priceAsOf, guardSteps,
   selectConstituents, trimmedMean, buildIndexSeries, reconstitutionSchedule,
-} from "./index-math.js";
+} from "../../shared/index-math.js";
 
 const card = (key, set_name, pairs, extra = {}) => ({
   key, set_name, history: pairs.map(([date, price]) => ({ date, price })), ...extra,

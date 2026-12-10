@@ -58,8 +58,8 @@ import chaseIndexData from "../data/chase-50-modern-seed.json";
 import {
   INDEX_DEFAULTS, selectConstituents, buildIndexSeries, reconstitutionSchedule,
   cleanHistory, repriceStats,
-} from "./index-math.js";
-import { healthMetrics, ageGradientVerdict, breadthSeries } from "./health.js";
+} from "../../shared/index-math.js";
+import { healthMetrics, ageGradientVerdict, breadthSeries } from "../../shared/health.js";
 
 const JUSTTCG_BASE = "https://api.justtcg.com/v1/cards";
 const GAME = "pokemon";

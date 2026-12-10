@@ -9,6 +9,9 @@
 //   5. Paste this file over the worker code → Deploy
 // Every day the cron stores one compact price snapshot per game (3 KV writes/day —
 // far under the 1,000/day free-tier write limit). /history serves the accumulated series.
+import { INDEX_DEFAULTS, reconstitutionSchedule, buildIndexSeries } from "../shared/index-math.js";
+import { breadthSeries, healthMetrics, HEALTH_DEFAULTS } from "../shared/health.js";
+
 const ALLOWED_ORIGINS = [
   'https://tomecollective.github.io',
   'https://tomecollective.com',
@@ -20,7 +23,18 @@ const JUSTTCG_BASE = 'https://api.justtcg.com/v1';
 const JUSTTCG_BASE_V2 = 'https://api.justtcg.com';   // graded-card data lives here, not /v1
 const CACHE_TTL = 21600; // 6h — approved by JustTCG in writing
 const SNAP_GAMES = ['pokemon', 'disney-lorcana', 'one-piece-card-game'];
-const SNAP_PAGES = { 'pokemon': 20, 'disney-lorcana': 4, 'one-piece-card-game': 5 };
+// Page caps for the daily capture. The loop below walks cards price-descending
+// and stops when a page's cheapest card falls under $10, so these are SAFETY
+// bounds, not the intended depth -- except that for Pokemon the bound was what
+// actually bound. At 20 pages the capture stopped at $79.67, and two Spike
+// Report editions were written off that pool while their own rules box still
+// said "$10 or more". Nobody saw it because the floor was never recorded.
+//
+// Raised deliberately rather than to the moon: the cost is one request per page
+// per game per day (83/day here, ~2.5k/month against a 50k plan), and every
+// extra page is also a year of D1 rows. Check mirror_runs.detail for the floor
+// each game actually reached and raise again from evidence.
+const SNAP_PAGES = { 'pokemon': 60, 'disney-lorcana': 8, 'one-piece-card-game': 15 };
 const HISTORY_DAYS = 120;   // serve up to 120 days once accumulated
 function corsHeaders(origin) {
   const allowed = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
@@ -374,7 +388,11 @@ async function captureSnapshot(env, sink) {
     const prices = {};
     const meta = {};
     const cap = SNAP_PAGES[game] || 3;
+    // Floor, depth and stop reason, so a coverage change is visible the day it
+    // happens instead of being inferred from an edition months later.
+    let floor = Infinity, pages = 0, stop = 'page-cap';
     for (let i = 0; i < cap; i++) {
+      pages = i + 1;
       const url = `${JUSTTCG_BASE}/cards?game=${encodeURIComponent(game)}` +
         `&condition=${encodeURIComponent('Near Mint')}` +
         `&orderBy=price&order=desc&limit=100&offset=${i * 100}` +
@@ -383,7 +401,7 @@ async function captureSnapshot(env, sink) {
       if (!res || !res.ok) break;
       const json = await res.json();
       const cards = json.data || [];
-      if (!cards.length) break;
+      if (!cards.length) { stop = 'empty'; break; }
       let cheapest = Infinity;
       for (const c of cards) {
         const nm = (c.variants || []).find(v => v.condition === 'Near Mint');
@@ -396,8 +414,9 @@ async function captureSnapshot(env, sink) {
           rarity: c.rarity ?? null, printing: nm.printing ?? null, tcgplayer_id: c.tcgplayerId != null ? String(c.tcgplayerId) : null,
         };
         if (p < cheapest) cheapest = p;
+        if (p < floor) floor = p;
       }
-      if (cheapest < 10) break;   // below the tracked universe
+      if (cheapest < 10) { stop = 'below-floor'; break; }   // below the tracked universe
     }
     // One KV write per game per day. Auto-expire after ~13 months.
     await env.SNAPSHOTS.put(
@@ -405,9 +424,107 @@ async function captureSnapshot(env, sink) {
       JSON.stringify(prices),
       { expirationTtl: 60 * 60 * 24 * 400 }
     );
-    if (sink) sink[game] = { date: today, prices, meta };
+    if (sink) sink[game] = { date: today, prices, meta,
+      stats: { pages, stop, floor: Number.isFinite(floor) ? Math.round(floor * 100) / 100 : null } };
   }
 }
+// ── Cross-game market index ───────────────────────────────────────────────────
+// WHY THIS EXISTS SEPARATELY FROM THE CHASE 50. Three lines on one axis are only
+// worth drawing if they were built the same way. The Chase 50 is a curated
+// Pokemon product -- a hand-seeded 355-card pool, XY forward, 191 days deep --
+// and Lorcana and One Piece have no equivalent. Overlaying it against two
+// store-derived lines would put three different constructions on one chart and
+// invite exactly the comparison it cannot support.
+//
+// So this builds all three games identically out of the daily price store, with
+// the same screens, the same trim and the same chain-linking as the Chase 50,
+// and rebases every game to 100 so the shapes are directly comparable. The
+// Chase 50 stays what it is, under its own name, elsewhere.
+//
+// Shorter history is the price: the store starts 29 October 2026. That gap
+// closes a day at a time and is stated on the chart rather than hidden.
+const MARKET_GAMES = { 'pokemon': 'Pokemon', 'disney-lorcana': 'Lorcana', 'one-piece-card-game': 'One Piece' };
+const MARKET_DAYS = 100;          // how far back to read day-maps from KV
+const MARKET_MIN_DAYS = 10;       // below this a game is reported as insufficient, not drawn
+const MARKET_BASE_LEVEL = 100;    // every game rebased to the same number
+const MARKET_CONFIG = { ...INDEX_DEFAULTS, CONSTITUENTS: 50 };
+
+export async function buildMarket(env, sink) {
+  if (!env.SNAPSHOTS) return { skipped: true };
+  const out = { as_of: null, base_level: MARKET_BASE_LEVEL, constituents: MARKET_CONFIG.CONSTITUENTS,
+                basis: 'chain-linked equal-weighted trimmed-mean returns, rebased to 100', games: {} };
+  const today = new Date();
+
+  for (const [game, label] of Object.entries(MARKET_GAMES)) {
+    const days = [];
+    for (let i = MARKET_DAYS - 1; i >= 0; i--) {
+      const d = new Date(today); d.setUTCDate(d.getUTCDate() - i);
+      const key = dateKey(d);
+      const raw = await env.SNAPSHOTS.get(`snap:${game}:${key}`);
+      if (!raw) continue;
+      let prices; try { prices = JSON.parse(raw); } catch (e) { continue; }
+      days.push({ date: key, prices });
+    }
+    if (days.length < MARKET_MIN_DAYS) {
+      out.games[game] = { label, insufficient: true, days: days.length };
+      continue;
+    }
+
+    // A card dropping out of the top N for a day leaves a gap, not a zero --
+    // priceAsOf carries the last known price, which is the right reading: the
+    // card did not become worthless, it stopped being one of the dearest.
+    const meta = (sink && sink[game] && sink[game].meta) || {};
+    const byCard = new Map();
+    for (const d of days) {
+      for (const id of Object.keys(d.prices)) {
+        const p = d.prices[id];
+        if (typeof p !== 'number' || !(p > 0)) continue;
+        if (!byCard.has(id)) byCard.set(id, []);
+        byCard.get(id).push({ date: d.date, price: p });
+      }
+    }
+    const cards = [];
+    byCard.forEach((history, id) => {
+      cards.push({ key: id, set_name: (meta[id] && meta[id].set_name) || 'unknown',
+                   name: (meta[id] && meta[id].name) || id, history });
+    });
+    const dates = days.map((d) => d.date);
+
+    const schedule = reconstitutionSchedule(cards, dates, MARKET_CONFIG);
+    const built = buildIndexSeries(cards, {
+      dates: dates.filter((d) => d >= schedule.startDate),
+      membershipFor: schedule.membershipFor,
+      baseLevel: MARKET_BASE_LEVEL,
+    }, MARKET_CONFIG);
+    const breadth = breadthSeries(cards, dates, HEALTH_DEFAULTS);
+    const health = healthMetrics(cards, dates[dates.length - 1], HEALTH_DEFAULTS);
+
+    out.games[game] = {
+      label,
+      tracked: cards.length,
+      base_date: built.series.length ? built.series[0].date : null,
+      index: built.series.map((p) => ({ date: p.date, level: p.level, change: p.change })),
+      breadth: breadth.map((b) => ({ date: b.date, rising: b.breadth_rising_pct, median: b.median_change_pct })),
+      latest: {
+        level: built.series.length ? built.series[built.series.length - 1].level : null,
+        rising_pct: health.breadth_rising_pct,
+        median_change_pct: health.median_change_pct,
+        measured: health.measured,
+      },
+    };
+    if (!out.as_of || dates[dates.length - 1] > out.as_of) out.as_of = dates[dates.length - 1];
+  }
+
+  // The shared rebase date is the LATEST start across the games being compared:
+  // rebasing each game to its own first day would silently compare six weeks of
+  // one against six days of another and call the result a comparison.
+  const starts = Object.values(out.games).map((g) => g.base_date).filter(Boolean);
+  out.base_date = starts.length ? starts.sort()[starts.length - 1] : null;
+
+  await env.SNAPSHOTS.put('market:latest', JSON.stringify(out), { expirationTtl: 60 * 60 * 24 * 7 });
+  return { games: Object.keys(out.games).length, as_of: out.as_of, base_date: out.base_date };
+}
+
 // ── Routine mirror (D1) ─────────────────────────────────────────────────────────
 // The scheduled Claude routines that draft the Spike Reports can't reach *.workers.dev
 // from their sandbox (and can't send X-Tome-Sub through a plain page fetch), but they can
@@ -447,6 +564,7 @@ async function mirrorSnapshotToD1(env, sink) {
       await db.batch([priceStmt(db, game, got.date, got.prices), cardsStmt(db, game, got.date, got.meta)]);
       d.today = Object.keys(got.prices).length;
       d.cards = Object.keys(got.meta).length;
+      if (got.stats) { d.pages = got.stats.pages; d.floor = got.stats.floor; d.stopped = got.stats.stop; }
     }
     // Backfill any of the last MIRROR_BACKFILL_DAYS that KV has and D1 doesn't.
     const have = new Set(((await db.prepare('SELECT DISTINCT date FROM tcg_prices WHERE game = ?1').bind(game).all()).results || []).map((r) => r.date));
@@ -876,6 +994,7 @@ async function runDailyPipeline(env) {
   const sink = {};
   const steps = [
     ['captureSnapshot', () => captureSnapshot(env, sink)],
+    ['buildMarket', () => buildMarket(env, sink)],   // reads what captureSnapshot wrote
     ['captureGradedPrices', () => captureGradedPrices(env)],
     ['captureScoreHistoryAndDigest', () => captureScoreHistoryAndDigest(env)],   // reads what the step above wrote
   ];
@@ -1063,6 +1182,17 @@ async function handleRequest(request, env, ctx, rl) {
     // 20 newest posts, so the Squarespace category pages go empty as soon as one vertical
     // out-publishes the others). Rate limited, never gated: it only exposes public posts.
     if (request.method === 'GET' && url.pathname === '/feed') return handleFeed(url, env, ctx, origin);
+    // Cross-game overlay data. Public: this is the hook, not the product.
+    if (request.method === 'GET' && url.pathname === '/market') {
+      if (!env.SNAPSHOTS) return jsonError('Market data unavailable: SNAPSHOTS KV not configured.', 503, origin);
+      const cached = await env.SNAPSHOTS.get('market:latest');
+      if (!cached) return jsonError('No market snapshot yet -- check back after the next daily run (10:00 UTC).', 503, origin);
+      const r = new Response(cached, { status: 200 });
+      r.headers.set('Content-Type', 'application/json');
+      r.headers.set('Cache-Control', 'public, max-age=300');
+      Object.entries(corsHeaders(origin)).forEach(([k, v]) => r.headers.set(k, v));
+      return r;
+    }
     const auth = { via: null, sub: null };
     const gated = await subscriberGate(request, url, env, origin, ctx, auth);
     if (gated) return gated;
