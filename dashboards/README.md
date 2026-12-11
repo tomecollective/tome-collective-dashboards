@@ -1,6 +1,6 @@
 # Dashboards
 
-All products here follow the **Tome Analytics: [Product]** naming convention.
+Dashboard names start with their tier and a dot separator: **Tome Edge · [Product]** or **Tome Vault · [Product]** (page titles and headers). Edge: NBA Top Shot Index, Fast Break. Vault: TCG Market Health, Set Tracker, Raw & Graded.
 
 - **`fastbreak/`** — **Tome Analytics: Fast Break**. NBA Top Shot Fast Break dashboard and
   lineup optimizer. Tome Edge tier. Not yet built.
