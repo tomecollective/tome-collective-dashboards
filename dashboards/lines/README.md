@@ -80,7 +80,7 @@ A pick on every game, most of them Coin flip or Lean; roughly a third of WNBA ga
 | POST | `/api/lines/close` | admin | log the closing line |
 | GET | `/api/lines/record?league=&from=` | none | graded record, CLV, model vs override |
 
-`game_id` is BALLDONTLIE's id, returned by the projection call.
+`game_id` is BALLDONTLIE's id, returned by the projection call. NFL is the exception: there is no BALLDONTLIE subscription behind it, so its slate, its season results (for the ratings) and its finals (for grading) all come from the sportsbookreview week pages, and its `game_id` is the identity id `<ET date>-<AWAY>-<HOME>` that ingest already uses. A cold cache fills four weeks per call; until every week is read the NFL projection returns an error, so the routines keep "pending" rather than print a number built on part of the season. `games_without_score` lists any past game that sportsbookreview shows without a final.
 
 ## Tunables
 

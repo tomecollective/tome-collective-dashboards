@@ -112,6 +112,7 @@ const SEASON_START = { wnba: "05-01", nba: "10-01", nfl: "08-25" };
 // endpoint returns nothing when both are combined). Cached in KV for 10 minutes so a burst of calls
 // doesn't trip the BALLDONTLIE rate limit.
 async function fetchSeasonGames(env, league, asofDate) {
+  if (league === "nfl") return nflSeasonFinals(env, asofDate); // NFL comes from sportsbookreview, not BALLDONTLIE
   const key = `games:${league}:${asofDate}`;
   const cached = await env.LINES_KV.get(key, "json");
   if (cached) return cached;
@@ -136,7 +137,7 @@ function nflWeek(date) { return Math.floor((new Date(date + "T00:00:00Z") - new 
 function etDate(iso) { return new Date(new Date(iso).getTime() - 5 * 36e5).toISOString().slice(0, 10); }
 function nick(name) { return String(name || "").trim().split(/\s+/).pop().toLowerCase(); }
 function median(a) { const s = a.filter((x) => x != null).sort((x, y) => x - y); if (!s.length) return null; const m = Math.floor(s.length / 2); return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
-async function sbrRows(league, date, market) {
+async function sbrRows(league, date, market, wholeWeek = false) {
   const q = league === "nfl" ? `week=Week${nflWeek(date)}` : `date=${date}`;
   const url = `https://www.sportsbookreview.com/betting-odds/${SBR[league]}/${market === "totals" ? "totals/full-game/" : ""}?${q}`;
   const res = await fetch(url, { headers: { "User-Agent": SBR_UA, Accept: "text/html" } });
@@ -148,7 +149,7 @@ async function sbrRows(league, date, market) {
   const tables = data?.props?.pageProps?.oddsTables || [];
   const rows = tables.flatMap((t) => t?.oddsTableModel?.gameRows || []);
   // NFL: the week page carries Thursday through Monday; keep only the requested date (ET)
-  return league === "nfl" ? rows.filter((r) => r.gameView?.startDate && etDate(r.gameView.startDate) === date) : rows;
+  return league === "nfl" && !wholeWeek ? rows.filter((r) => r.gameView?.startDate && etDate(r.gameView.startDate) === date) : rows;
 }
 function pickBook(views, field) {
   const by = Object.fromEntries(views.filter(Boolean).map((v) => [v.sportsbook, v]));
@@ -160,8 +161,14 @@ async function fetchMarket(env, league, date) {
   const cached = await env.LINES_KV.get(key, "json");
   if (cached && (cached.all_final || Date.now() - new Date(cached.fetched_at).getTime() < 10 * 60e3)) return cached;
   const [spreads, totals] = await Promise.all([sbrRows(league, date, "spreads"), sbrRows(league, date, "totals")]);
+  const games = marketGames(spreads, totals);
+  const rec = { league, date, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
+  await env.LINES_KV.put(key, JSON.stringify(rec));
+  return rec;
+}
+function marketGames(spreads, totals) {
   const totalsById = Object.fromEntries(totals.map((r) => [r.gameView?.gameId, r]));
-  const games = spreads.map((r) => {
+  return spreads.map((r) => {
     const gv = r.gameView || {}; const t = totalsById[gv.gameId];
     const sp = pickBook(r.oddsViews || [], "homeSpread"); const tot = pickBook(t?.oddsViews || [], "total");
     const hasScore = gv.homeTeamScore != null && gv.awayTeamScore != null && (gv.homeTeamScore + gv.awayTeamScore) > 0;
@@ -176,9 +183,68 @@ async function fetchMarket(env, league, date) {
       public: { home_spread_pct: Math.round(gv.consensus?.homeSpreadPickPercent ?? 0) || null, over_pct: Math.round(gv.consensus?.overPickPercent ?? 0) || null },
     };
   });
-  const rec = { league, date, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
+}
+
+// ---------- NFL FROM SPORTSBOOKREVIEW ----------
+// The NFL has no BALLDONTLIE subscription behind it, so its slate, its season results (for the ratings) and its finals (for
+// grading) all come from the sportsbookreview week pages the Worker already reads for the line. A finished week is read once
+// (two page fetches) and kept in KV for good; the current week is re-read at most every 10 minutes. Reading a week also
+// refreshes that week's per-day market records, which feed the L5 trends and grading.
+const NFL_WEEK_FETCHES = 4; // uncached weeks read per call; the hourly cron fills a cold cache in a few runs
+const NFL_REG_WEEKS = 18;
+function nflAbbr(n) { const inv = (nflAbbr.inv ||= Object.fromEntries(Object.entries(NICK.nfl).map(([a, k]) => [k, a]))); return inv[n] || String(n || "").toUpperCase(); }
+// A sportsbookreview market row in the shape the rating and grading code reads (BALLDONTLIE's), with the identity id
+// ("<ET date>-<away>-<home>") that the ingest and log_picks already use for NFL cards.
+function sbrGame(m) {
+  const date = etDate(m.start), h = nflAbbr(m.home_nick), v = nflAbbr(m.away_nick);
+  return { id: `${date}-${v}-${h}`, date, datetime: m.start, status: m.final ? "Final" : "Scheduled", postseason: nflWeek(date) > NFL_REG_WEEKS,
+    home_team: { abbreviation: h, full_name: m.home }, visitor_team: { abbreviation: v, full_name: m.away },
+    home_team_score: m.final ? m.home_score : null, visitor_team_score: m.final ? m.away_score : null };
+}
+async function nflWeekRecord(env, week) {
+  const key = `nflweek:${week}`;
+  const cached = await env.LINES_KV.get(key, "json");
+  if (cached && (cached.all_final || Date.now() - new Date(cached.fetched_at).getTime() < 10 * 60e3)) return { rec: cached, fetched: false };
+  // any date inside the week selects the week page
+  const anyDate = new Date(new Date(NFL_WEEK1_TUESDAY + "T00:00:00Z").getTime() + ((week - 1) * 7 + 2) * 864e5).toISOString().slice(0, 10);
+  const [spreads, totals] = await Promise.all([sbrRows("nfl", anyDate, "spreads", true), sbrRows("nfl", anyDate, "totals", true)]);
+  const games = marketGames(spreads, totals).filter((g) => g.start);
+  const rec = { week, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
   await env.LINES_KV.put(key, JSON.stringify(rec));
-  return rec;
+  // keep the per-day market records (trends, grading) in step, without overwriting a day that is already all final
+  const byDay = {};
+  for (const g of games) (byDay[etDate(g.start)] ||= []).push(g);
+  for (const [d, list] of Object.entries(byDay)) {
+    const old = await env.LINES_KV.get(`market:nfl:${d}`, "json");
+    if (old?.all_final) continue;
+    await env.LINES_KV.put(`market:nfl:${d}`, JSON.stringify({ league: "nfl", date: d, fetched_at: rec.fetched_at, all_final: list.every((g) => g.settled), games: list }));
+  }
+  return { rec, fetched: true };
+}
+// Every NFL final from Week 1 through asofDate. Throws while the week cache is still filling, so the caller records an
+// error (and the routines keep "pending") instead of publishing a number built on part of the season.
+async function nflSeasonFinals(env, asofDate) {
+  const last = Math.min(nflWeek(asofDate), NFL_REG_WEEKS + 4);
+  const out = [], noScore = []; let fetches = 0, missing = 0;
+  for (let w = 1; w <= last; w++) {
+    const cached = await env.LINES_KV.get(`nflweek:${w}`, "json");
+    if (!cached?.all_final && fetches >= NFL_WEEK_FETCHES) { missing++; continue; }
+    const { rec, fetched } = await nflWeekRecord(env, w);
+    if (fetched) fetches++;
+    for (const m of rec.games) {
+      if (etDate(m.start) > asofDate) continue;
+      if (m.final && m.home_score != null && m.away_score != null) out.push(sbrGame(m));
+      else if (m.settled) noScore.push(sbrGame(m).id); // over a day old and sportsbookreview shows no score
+    }
+  }
+  if (missing) throw new Error(`NFL season still loading from sportsbookreview: ${last - missing} of ${last} weeks read; the next run continues`);
+  Object.defineProperty(out, "noScore", { value: noScore, enumerable: false });
+  return out;
+}
+// The day's NFL slate, from that day's sportsbookreview page.
+async function nflSlate(env, date) {
+  const mk = await fetchMarket(env, "nfl", date);
+  return mk.games.filter((m) => m.start).map(sbrGame);
 }
 // Re-pull any recent market day that carries a logged card and is not yet all final. The nightly pass reads each day once,
 // about an hour after a Monday night game ends, when sportsbookreview may not show the final yet; without this the day is
@@ -372,7 +438,7 @@ async function handleProjection(url, env) {
   const tomorrow = new Date(new Date(date + "T00:00:00Z").getTime() + 864e5).toISOString().slice(0, 10);
   const [hist, slateRaw] = await Promise.all([
     fetchSeasonGames(env, league, yesterday),
-    bdl(env, league, "games", { dates: [date, tomorrow] }), // UTC-stamped night games spill into the next day
+    league === "nfl" ? nflSlate(env, date) : bdl(env, league, "games", { dates: [date, tomorrow] }), // UTC-stamped night games spill into the next day
   ]);
   const slate = slateRaw.filter((g) => gameDate(g) === date);
   const ratings = buildRatings(hist, league, c, date);
@@ -400,7 +466,7 @@ async function handleProjection(url, env) {
     return { ...p, home_nick: hn, away_nick: vn, market, lean: L, card };
   });
   const count = (k) => games.reduce((acc, g) => { const t = g.lean[k]; if (t) acc[t] = (acc[t] || 0) + 1; return acc; }, {});
-  return json({ league, date, games_used_for_ratings: hist.length, league_avg_pts: ratings.leagueAvg ?? null, market_source: mkt?.error ? `unavailable: ${mkt.error}` : (mkt ? "sportsbookreview" : "lines param only"),
+  return json({ league, date, games_used_for_ratings: hist.length, ...(hist.noScore ? { games_without_score: hist.noScore } : {}), league_avg_pts: ratings.leagueAvg ?? null, market_source: mkt?.error ? `unavailable: ${mkt.error}` : (mkt ? "sportsbookreview" : "lines param only"),
     thresholds: { side: c.sideEdge, total: c.totalEdge, tiers: "STRONG >= 2x threshold, LEAN >= threshold, COIN FLIP below" },
     tiers: { side: count("side_tier"), total: count("total_tier") }, games });
 }
@@ -651,7 +717,7 @@ async function loadFinals(env, league, ids) {
   const have = new Set(cached.map((g) => String(g.id)));
   // Only numeric ids are BALLDONTLIE game ids. Identity ids ("2026-10-17-ATL-GS", from log_picks / the backfill) grade from
   // the cached market page; sending them here makes BALLDONTLIE ignore the filter and page through the whole schedule.
-  const need = ids.filter((id) => !have.has(String(id)) && /^\d+$/.test(String(id)));
+  const need = league === "nfl" ? [] : ids.filter((id) => !have.has(String(id)) && /^\d+$/.test(String(id))); // NFL grades from sportsbookreview
   let fresh = [];
   if (need.length) { try { fresh = await bdl(env, league, "games", { ids: need }); } catch (e) { fresh = []; } } // a 429 degrades to "not yet graded", never to an error page
   for (const g of fresh) if (isFinal(g)) await env.LINES_KV.put(`final:${league}:${g.id}`, JSON.stringify(g));
@@ -662,6 +728,7 @@ async function loadFinals(env, league, ids) {
 // 10 minutes while games are pending and a week once the day is all final.
 async function loadFinalsByDate(env, league, picks) {
   const out = {};
+  if (league === "nfl") return out; // NFL finals come from the sportsbookreview market pages (see gradeLeague's fallback)
   const need = picks.filter((p) => !/^\d+$/.test(String(p.game_id)) && p.date && p.home_nick && p.away_nick);
   const dates = [...new Set(need.map((p) => p.date))].filter((d) => d <= new Date().toISOString().slice(0, 10));
   for (const d of dates) {
