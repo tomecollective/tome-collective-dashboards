@@ -163,6 +163,10 @@ th { color: #d4a72c; text-transform: uppercase; font-size: 0.7rem; letter-spacin
 <p style="font-size:0.7rem;color:#6b7d76;margin-top:-8px;">Powered by Tome Analytics</p>
 <p class="explainer">This index tracks the top 50 US English Pokemon chase cards — the rarest,
 highest-value chase pulls — from modern and current-era sets, spanning XY forward.</p>
+<p class="explainer">Since December 9, 2026 the index moves each day by the average price change of the cards held on
+both days, after setting aside the five largest gains and five largest falls, so every card counts equally. It is quoted
+in points, not dollars, and starts from 32,642 in late May 2026. Membership is reviewed every quarter. Issues of Tome Cards
+before December 12 printed a dollar total of the 50 cards' prices, which read about 23% higher.</p>
 
 <section class="module" id="market-module">
 <div class="module-head">
@@ -258,7 +262,7 @@ and rank here, but none can turn gold until the set has been out for more than 9
 </div>
 
 <h2>Historical Changes</h2>
-<p class="subtitle" style="max-width:700px">Cards added to and removed from the index at each monthly update, most recent first.</p>
+<p class="subtitle" style="max-width:700px">Cards added to and removed from the index at each quarterly review, most recent first.</p>
 <div id="history-section"></div>
 
 <div class="page-footer">
@@ -428,6 +432,16 @@ function findClosestPoint(points, targetDate, toleranceDays) {
   return best;
 }
 
+// The index is a chain-linked level in points (since Dec 9, 2026), not a
+// dollar sum, so index figures print without a currency sign. Card prices
+// still use formatSignedDollars.
+function formatPoints(n) {
+  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function formatSignedPoints(delta) {
+  return (delta > 0 ? "+" : delta < 0 ? "-" : "") + formatPoints(Math.abs(delta));
+}
+
 function formatSignedDollars(delta) {
   const sign = delta > 0 ? "+" : delta < 0 ? "−" : "";
   return sign + "$" + Math.abs(delta).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -496,7 +510,7 @@ function renderStats() {
   blocks.push(`
     <div>
       <div class="stat-label">Index Value</div>
-      <div class="stat-value">$${latest.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+      <div class="stat-value">${formatPoints(latest.total)}</div>
       <div class="stat-sub">as of ${latest.date}</div>
     </div>
   `);
@@ -508,7 +522,7 @@ function renderStats() {
     blocks.push(`
       <div>
         <div class="stat-label">Daily Change</div>
-        <div class="stat-value ${directionClass(delta)}">${formatSignedDollars(delta)} (${formatSignedPct(pct)})</div>
+        <div class="stat-value ${directionClass(delta)}">${formatSignedPoints(delta)} (${formatSignedPct(pct)})</div>
         <div class="stat-sub">vs ${previous.date}</div>
       </div>
     `);
@@ -535,7 +549,7 @@ function renderStats() {
     blocks.push(`
       <div>
         <div class="stat-label">WoW Change</div>
-        <div class="stat-value ${directionClass(delta)}">${formatSignedDollars(delta)} (${formatSignedPct(pct)})</div>
+        <div class="stat-value ${directionClass(delta)}">${formatSignedPoints(delta)} (${formatSignedPct(pct)})</div>
         <div class="stat-sub">vs ${wowPoint.date}</div>
       </div>
     `);
@@ -595,7 +609,7 @@ displayColors: false,
 titleFont: { family: "Helvetica, Arial, sans-serif", weight: "bold" },
 bodyFont: { family: "Helvetica, Arial, sans-serif" },
 callbacks: {
-label: ctx => "Index value: $" + ctx.parsed.y.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+label: ctx => "Index value: " + formatPoints(ctx.parsed.y) + " points",
 },
 },
 },
@@ -1026,7 +1040,7 @@ function renderHealth(data) {
   const last = idx[idx.length - 1];
   const prior = idx[idx.length - 8];
   const wk = (last && prior && prior.level) ? ((last.level - prior.level) / prior.level) * 100 : null;
-  const money = (n) => "$" + n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const money = (n) => formatPoints(n);
 
   const tiles = [
     { label: "Index", value: last ? money(last.level) : "\u2014",
@@ -1129,13 +1143,13 @@ function renderDivergence(idx, breadth) {
         tooltip: { callbacks: { label: function (c) {
           return c.dataset.yAxisID === "y1"
             ? "Cards rising: " + (c.parsed.y === null ? "n/a" : c.parsed.y.toFixed(1) + "%")
-            : "Index: $" + c.parsed.y.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            : "Index: " + formatPoints(c.parsed.y) + " points";
         } } },
       },
       scales: {
         x: { ticks: { color: "#6b7d76", maxTicksLimit: 8, font: { size: 10 } }, grid: { color: "#141c19" } },
         y: { position: "left", ticks: { color: "#d4a72c", font: { size: 10 },
-             callback: function (v) { return "$" + (v / 1000).toFixed(1) + "k"; } }, grid: { color: "#141c19" } },
+             callback: function (v) { return (v / 1000).toFixed(1) + "k"; } }, grid: { color: "#141c19" } },
         y1: { display: hasBreadth, position: "right", min: 0, max: 100,
               ticks: { color: "#5fa8d3", font: { size: 10 },
               callback: function (v) { return v + "%"; } }, grid: { drawOnChartArea: false } },
