@@ -934,7 +934,27 @@ export default {
             ...chaseIndexData,
             note: `${chaseIndexData.note} [STALE: serving bundled seed data, no KV cache yet -- POST /api/refresh or wait for the next cron run]`,
           };
-      if (await isSubscriber(request, url, env)) return new Response(JSON.stringify(payload), { headers: corsHeaders });
+      if (await isSubscriber(request, url, env)) {
+        // The stored payload is only the raw sets. Everything the page draws
+        // from the index math (the points series, breadth, Market Health,
+        // the age gradient) is derived in buildTeaser, so a subscriber used to
+        // get none of it: the "Is modern Pokemon healthy" module rendered
+        // blank and the trend chart fell back to the old dollar sum of fifty
+        // prices. Attach the same derived fields the public response carries,
+        // so a paying reader never sees less than a free one.
+        const derived = buildTeaser(payload);
+        const full = {
+          ...payload,
+          indexHistory: derived.indexHistory,
+          indexBasis: derived.indexBasis,
+          reconstitutions: derived.reconstitutions,
+          health: derived.health,
+          breadthHistory: derived.breadthHistory,
+          ageGradient: derived.ageGradient,
+          seriesExcludes: derived.seriesExcludes,
+        };
+        return new Response(JSON.stringify(full), { headers: corsHeaders });
+      }
       return new Response(JSON.stringify(buildTeaser(payload)), { headers: corsHeaders });
     }
 
