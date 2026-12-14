@@ -41,7 +41,7 @@ export const VALUE_TIER_MIN_PRICE = { Ultimate: null, Legendary: null, Rare: 3.5
 // Threads (about $0.23) get 5% in the game, so for discounts it counts as Fandom
 // and only value can lift it. Two data points; revisit if a counter-example shows.
 const DISCOUNT_SET_TIER_OVERRIDES = [{ pattern: /^Fresh Threads$/i, tier: "Fandom" }];
-function discountSetTier(setName, tier) {
+export function discountSetTier(setName, tier) {
   for (const o of DISCOUNT_SET_TIER_OVERRIDES) if (o.pattern.test(setName || "")) return o.tier;
   return tier;
 }

@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import worker from "./index.js";
 import * as X from "./exports.js";
+import { normalizeName } from "../../shared/names.js";
 
 // -- Fixture: an optimizer dataset shaped like fastbreak:historic:optimizer ----
 let seed = 7;
@@ -49,7 +50,7 @@ const pageSrc = [
   between("function hxBest(pool, ban) {", "function hxDiscButtons"),
   between("const hxPPR = ", "const hxPPRCell"),
 ].join("\n");
-const page = new Function("hx", "HX_PCTS", `${pageSrc}; return { hxPrepare, hxBest, hxOptimize, hxRP, hxPPR, hxSum, hxVal };`);
+const page = new Function("hx", "HX_PCTS", `const HX_DEFAULT_PCT = 5;\n${pageSrc}; return { hxPrepare, hxBest, hxOptimize, hxRP, hxPPR, hxSum, hxVal };`);
 
 function pageRun(dataset, slateIdx) {
   const D = JSON.parse(JSON.stringify(dataset));
@@ -75,7 +76,7 @@ function pageRun(dataset, slateIdx) {
   assert.equal(mine.shift, hx.data.shift);
 }
 
-// 2) No-discount lineup and alternates match the page's optimizer.
+// 2) Common/Fandom lineup and alternates match the page's optimizer (page default = 5%).
 for (const idx of [0, 1]) {
   const { hx, P } = pageRun(DATA, idx);
   const out = X.historicExport(DATA, { slateIndex: idx });
@@ -84,7 +85,8 @@ for (const idx of [0, 1]) {
   assert.equal(out.alternates.length, hx.result.alts.length);
   out.alternates.forEach((a, i) => assert.deepEqual(a.players.map((p) => p.name).sort(), names(hx.result.alts[i])));
   assert.equal(out.lineup.rpUsed, P.hxSum(hx.result.best, P.hxRP));
-  // Slate table Pts/RP and RP match the page at no discount.
+  // Slate table Pts/RP and RP match the page at Common/Fandom.
+    // (and Your RP is 5% off: 81 -> 77, 82 -> 78, .5 rounds down)
   for (const r of out.slateTable.rows) {
     const q = hx.byName[r[0]];
     assert.equal(r[3], P.hxRP(q));
@@ -92,7 +94,7 @@ for (const idx of [0, 1]) {
   }
 }
 
-// 3) Brute force: the lineup is the best 5 under 350 RP.
+// 3) Brute force: the lineup is the best 5 under 350 RP at Common/Fandom prices.
 {
   const D = X.prepareHistoric(DATA);
   const pool = DATA.slates[1].players.map((n) => D.players.find((p) => p.n === n));
@@ -100,11 +102,14 @@ for (const idx of [0, 1]) {
   const n = pool.length;
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++) for (let d = c + 1; d < n; d++) for (let e = d + 1; e < n; e++) {
     const L = [pool[a], pool[b], pool[c], pool[d], pool[e]];
-    if (L.reduce((s, p) => s + p.rp, 0) <= 350) best = Math.max(best, L.reduce((s, p) => s + p.blend, 0));
+    if (L.reduce((s, p) => s + X.rpOf(p), 0) <= 350) best = Math.max(best, L.reduce((s, p) => s + p.blend, 0));
   }
   const got = X.bestLineup(pool, 350, 5).reduce((s, p) => s + p.blend, 0);
   assert.ok(Math.abs(got - best) < 1e-9, `brute force ${best} vs ${got}`);
 }
+
+// 3b) Common/Fandom rounding: .5 rounds down.
+for (const [base, want] of [[81, 77], [82, 78], [70, 66], [50, 47], [90, 85], [99, 94]]) assert.equal(X.rpOf({ rp: base }), want, `rp ${base}`);
 
 // 4) Default slate follows the page's day picker.
 assert.equal(X.defaultSlateIndex(DATA.slates, "2026-11-18"), 1);
@@ -155,8 +160,32 @@ assert.equal((await call("/api/fastbreak/historic/optimizer?key=sub-key")).statu
   assert.equal(r.status, 200);
   assert.match(r.headers.get("Content-Type"), /text\/csv/);
   const lines = (await r.text()).split("\n");
-  assert.equal(lines[0], "Player,Team,Base RP,Your RP,Discount %,AVG,Blend,Pts/RP,Obs. avg,Last 10,Floor,Ceiling,Low,High,Skipped");
+  assert.equal(lines[0], "Player,Team,Base RP,Your RP,Discount %,AVG,Blend,Pts/RP,Obs. avg,Last 10,Floor,Ceiling,Low,High,Skipped,C/F Low Ask ($)");
   assert.equal(lines.length, 1 + slateB.length);
+}
+{
+  // Listing prices come from the Top Shot index as plain data, cached in KV.
+  const first = { n: typeof slateB[0] === "string" ? slateB[0] : slateB[0].n };
+  let calls = 0;
+  const penv = { ...env, TOME_INTERNAL_TOKEN: "tok", TOPSHOT: { async fetch(u, init) {
+    calls++;
+    assert.equal(init.headers["X-Tome-Internal"], "tok");
+    assert.match(String(u), /\/api\/topshot\/cf-lowask\?names=/);
+    return Response.json({ asOf: "2026-12-14T18:00:00Z", players: { [normalizeName(first.n)]: { name: first.n, lowAsk: 3.5 } } });
+  } } };
+  const pcall = (path) => worker.fetch(new Request("https://w.example" + path), penv);
+  const lines = (await (await pcall("/api/fastbreak/export/historic-slate.csv?key=export-key&date=2026-11-18")).text()).split("\n");
+  const row = lines.find((l) => l.startsWith(first.n + ","));
+  assert.ok(row && row.endsWith(",3.50"), row);
+  const pj = await (await pcall("/api/fastbreak/historic/prices?key=sub-key")).json();
+  assert.equal(pj.asOf, "2026-12-14T18:00:00Z");
+  assert.equal(pj.byName[first.n], 3.5);
+  assert.equal(calls, 1); // second read served from the 15-minute KV cache
+  assert.equal((await pcall("/api/fastbreak/historic/prices?key=wrong")).status, 401);
+  const lj = await (await pcall("/api/fastbreak/export/historic-lineup.json?key=sub-key&date=2026-11-18")).json();
+  assert.equal(lj.pricesAsOf, "2026-12-14T18:00:00Z");
+  assert.ok("cfLowAsk" in lj.lineup.players[0]);
+  await KV.delete("fastbreak:historic:cfprices");
 }
 {
   const r = await call("/api/fastbreak/export/historic-lineup.json?key=sub-key&date=2026-11-18");
@@ -239,7 +268,7 @@ import * as A from "./historic-auto.js";
   assert.equal(csv.split("\n")[0], "Player,Team,FBP,PTS,REB,AST,STL,BLK,3PM");
   const md = await (await call("/api/fastbreak/export/today.md?key=export-key&league=NBA&date=2026-11-18")).text();
   assert.match(md, /## Yesterday's Historic results \(Day 2, 2026-11-17\)/);
-  assert.match(md, /Data's top lineup going in \(no discount\): [\d.]+ FBP \(projected [\d.]+\)/);
+  assert.match(md, /Data's top lineup going in \(Common\/Fandom\): [\d.]+ FBP \(projected [\d.]+\)/);
   assert.match(md, /add &lineup=/);
   assert.doesNotMatch(md, /\b(bet|odds|wager|buy|sell)\b/i);
 }

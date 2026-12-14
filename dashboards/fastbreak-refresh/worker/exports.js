@@ -4,9 +4,9 @@
 // browser (dashboards/fastbreak/index.html), so they no longer have to be
 // downloaded by hand:
 //   - Classic / Pro day table  -> downloadCSV()          (default sort: Ovr Rank)
-//   - Historic "Today's slate" -> hxDownloadCSV() slate   (no collector discount)
-//   - Historic "Players"       -> hxDownloadCSV() players (no collector discount)
-//   - Historic optimal lineup  -> hxOptimize()            (no collector discount)
+//   - Historic "Today's slate" -> hxDownloadCSV() slate   (Common/Fandom, 5% for everyone)
+//   - Historic "Players"       -> hxDownloadCSV() players (Common/Fandom, 5% for everyone)
+//   - Historic optimal lineup  -> hxOptimize()            (Common/Fandom, 5% for everyone)
 //
 // Everything here is pure (no KV, no fetch) so it can be tested in Node. The
 // math mirrors the page line for line; if you change one, change the other
@@ -69,9 +69,13 @@ export function dayTable(dashboard) {
   return { headers, rows };
 }
 
-// -- Historic (no collector discount) ------------------------------------------------
+// -- Historic (Common/Fandom: 5% off for everyone) ------------------------------------
+// Run 5 (Dec 14, 2026): Historic needs a Moment of a player to play him, so there is no
+// full-price lineup any more. The public tables price every player at the lowest tier,
+// Common/Fandom (5%), the page's default for a visitor who hasn't loaded a collection.
 export const HISTORIC_DEFAULT_BUDGET = 350;
 export const HISTORIC_DEFAULT_LINEUP = 5;
+export const HISTORIC_BASE_DISCOUNT = 5; // Common/Fandom
 
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 function pctile(a, q) {
@@ -111,8 +115,8 @@ export function defaultSlateIndex(slates, todayET) {
   return up.length ? up[0] : slates.length - 1;
 }
 
-// With no discount, Your RP = base RP (Math.ceil((rp*100 - 50)/100) === rp for whole RP).
-const rpOf = (p) => Math.ceil((p.rp * 100 - 50) / 100);
+// Your RP at Common/Fandom: nearest whole number, .5 rounds down (same as the page's hxRP).
+export const rpOf = (p) => Math.ceil((p.rp * (100 - HISTORIC_BASE_DISCOUNT) - 50) / 100);
 const ppr = (p) => { const rp = rpOf(p); return rp > 0 && p.blend != null ? p.blend / rp : null; };
 const rangeCells = (p) => [p.floor, p.ceil, p.lo, p.hi].map(f1);
 
@@ -142,7 +146,7 @@ export function bestLineup(pool, budget, size, ban) {
 
 const sum = (l, f) => l.reduce((a, p) => a + f(p), 0);
 
-// hxOptimize() with no discounts and nobody skipped: best lineup + up to 2 alternates.
+// hxOptimize() at Common/Fandom for everyone, nobody skipped: best lineup + up to 2 alternates.
 export function optimizeSlate(D, slatePlayers) {
   const best = bestLineup(slatePlayers, D.budget, D.lineup);
   if (!best) return { best: [], alts: [] };
@@ -155,19 +159,32 @@ export function optimizeSlate(D, slatePlayers) {
   return { best, alts: alts.slice(0, 2) };
 }
 
-const lineupOut = (l, budget) => {
+// Lowest current Common/Fandom listing (USD) for a player, from the Top Shot index
+// (prices = { asOf, players: { normalizedName: { lowAsk } } }). Plain market data:
+// nothing here filters or picks players by price.
+export const HISTORIC_PRICE_HEADER = "C/F Low Ask ($)";
+const lowAskOf = (prices, p) => {
+  const x = prices && prices.players ? prices.players[normalizeName(p.n)] : null;
+  return x && typeof x.lowAsk === "number" ? x.lowAsk : null;
+};
+const money = (x) => (x == null ? "" : x.toFixed(2));
+
+const lineupOut = (l, budget, prices) => {
   const sorted = [...l].sort((a, b) => b.blend - a.blend);
+  const asks = sorted.map((p) => lowAskOf(prices, p));
   return {
     projected: Number(f1(sum(sorted, (p) => p.blend))),
     rpUsed: sum(sorted, rpOf),
     rpLeft: budget - sum(sorted, rpOf),
-    players: sorted.map((p) => ({ name: p.n, team: p.t, rp: rpOf(p), blend: Number(f1(p.blend)) })),
+    // Total of the five lowest Common/Fandom listings; null when any player has no price.
+    cfLowAskTotal: prices && asks.every((a) => a != null) ? Number(asks.reduce((a, b) => a + b, 0).toFixed(2)) : null,
+    players: sorted.map((p, i) => ({ name: p.n, team: p.t, rp: rpOf(p), blend: Number(f1(p.blend)), cfLowAsk: asks[i] })),
   };
 };
 
-// Every Historic table for one slate, at no collector discount.
+// Every Historic table for one slate, at Common/Fandom (5%) for every player.
 // opts.todayET picks the default slate; opts.slateIndex / opts.date override it.
-export function historicExport(dataset, { todayET, slateIndex, date } = {}) {
+export function historicExport(dataset, { todayET, slateIndex, date, prices } = {}) {
   const D = prepareHistoric(dataset);
   const byName = Object.fromEntries(D.players.map((p) => [p.n, p]));
   let idx = defaultSlateIndex(D.slates, todayET);
@@ -185,8 +202,8 @@ export function historicExport(dataset, { todayET, slateIndex, date } = {}) {
   // Today's slate table: page default sort (projection, high to low).
   const slateList = [...slatePlayers].sort((a, b) => (a.blend > b.blend ? -1 : a.blend < b.blend ? 1 : 0));
   const slateTable = {
-    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Obs. avg", "Last 10", "Floor", "Ceiling", "Low", "High", "Skipped"],
-    rows: slateList.map((p) => [p.n, p.t, p.rp, rpOf(p), 0, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.mean), f1(p.l10), ...rangeCells(p), ""]),
+    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Obs. avg", "Last 10", "Floor", "Ceiling", "Low", "High", "Skipped", HISTORIC_PRICE_HEADER],
+    rows: slateList.map((p) => [p.n, p.t, p.rp, rpOf(p), HISTORIC_BASE_DISCOUNT, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.mean), f1(p.l10), ...rangeCells(p), "", money(lowAskOf(prices, p))]),
   };
   // Players table: page default sort (site AVG, high to low).
   const playerList = [...D.players].sort((a, b) => {
@@ -194,8 +211,8 @@ export function historicExport(dataset, { todayET, slateIndex, date } = {}) {
     return A > B ? -1 : A < B ? 1 : 0;
   });
   const playersTable = {
-    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Last 10", "Floor", "Ceiling", "Low", "High"],
-    rows: playerList.map((p) => [p.n, p.t, p.rp, rpOf(p), 0, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.l10), ...rangeCells(p)]),
+    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Last 10", "Floor", "Ceiling", "Low", "High", HISTORIC_PRICE_HEADER],
+    rows: playerList.map((p) => [p.n, p.t, p.rp, rpOf(p), HISTORIC_BASE_DISCOUNT, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.l10), ...rangeCells(p), money(lowAskOf(prices, p))]),
   };
   const result = slate ? optimizeSlate(D, slatePlayers) : { best: [], alts: [] };
   return {
@@ -206,8 +223,10 @@ export function historicExport(dataset, { todayET, slateIndex, date } = {}) {
     slateIndex: idx,
     slate: slate ? { label: slate.label || null, date: slate.date || null, teams: slate.teams } : null,
     slates: D.slates.map((s, i) => ({ index: i, label: s.label || null, date: s.date || null })),
-    lineup: result.best.length ? lineupOut(result.best, D.budget) : null,
-    alternates: result.alts.map((l) => lineupOut(l, D.budget)),
+    lineup: result.best.length ? lineupOut(result.best, D.budget, prices) : null,
+    alternates: result.alts.map((l) => lineupOut(l, D.budget, prices)),
+    pricesAsOf: prices ? prices.asOf || null : null,
+    pricesNote: prices ? (prices.error ? `Listing prices unavailable: ${prices.error}` : "C/F Low Ask = lowest current Common/Fandom listing on Top Shot, USD, at the time shown; market data only.") : null,
     slateTable,
     playersTable,
   };
@@ -285,13 +304,14 @@ export function exportMarkdown({ generatedAt, league, date, classic, pro, histor
   day("Pro", pro);
   if (historic) {
     const h = historic;
-    out.push("", `## Historic (no collector discount)`);
+    out.push("", `## Historic (Common/Fandom, 5% off every player)`);
     if (h.error) out.push(h.error);
     else {
       out.push(`Slate: ${h.slate ? `${h.slate.label || ""}${h.slate.date ? ` (${h.slate.date})` : ""} · ${h.slate.teams.join(", ")}` : "none"} · Budget ${h.budget} RP · ${h.lineupSize} players · Data updated ${h.updated || "unknown"}`);
       if (h.lineup) {
         out.push("", `### Top projected lineup (${h.lineup.projected} projected, ${h.lineup.rpUsed}/${h.budget} RP)`);
-        out.push(toMarkdownTable(["Player", "Team", "RP", "Blend"], h.lineup.players.map((p) => [p.name, p.team, p.rp, p.blend])));
+        out.push(toMarkdownTable(["Player", "Team", "RP", "Blend", HISTORIC_PRICE_HEADER], h.lineup.players.map((p) => [p.name, p.team, p.rp, p.blend, money(p.cfLowAsk)])));
+        if (h.pricesNote) out.push("", `${h.pricesNote}${h.pricesAsOf ? ` Prices as of ${h.pricesAsOf}.` : ""}${h.lineup.cfLowAskTotal != null ? ` Five lowest listings total $${h.lineup.cfLowAskTotal.toFixed(2)}.` : ""}`);
         h.alternates.forEach((a, i) => out.push("", `Alternate ${i + 1} (${a.projected}, ${a.rpUsed} RP): ${a.players.map((p) => `${p.name} (${p.rp})`).join(", ")}`));
       }
       out.push("", "### Today's slate", toMarkdownTable(h.slateTable.headers, h.slateTable.rows));
@@ -302,7 +322,7 @@ export function exportMarkdown({ generatedAt, league, date, classic, pro, histor
     out.push("", `## Yesterday's Historic results (${[y.label, y.date].filter(Boolean).join(", ")})`, y.note);
     const lineupLine = (title, l) => l && out.push("", `${title}: ${l.total} FBP${l.projected != null ? ` (projected ${l.projected})` : ""}: ${l.players.map((p) => `${p.name} ${p.fbp == null ? "n/a" : p.fbp}`).join(", ")}${l.missing.length ? ` · not found: ${l.missing.join(", ")}` : ""}`);
     lineupLine("Lineup you named", y.yourLineup);
-    lineupLine("Data's top lineup going in (no discount)", y.dataTopLineup);
+    lineupLine("Data's top lineup going in (Common/Fandom)", y.dataTopLineup);
     if (!y.yourLineup) out.push("", "To total the lineup you published, add &lineup=Name1,Name2,... to this link.");
     out.push("", toMarkdownTable(y.table.headers, y.table.rows));
   }

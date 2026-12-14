@@ -7,7 +7,7 @@
 //             + POST /admin/sweep-sets-range (incremental set sweep)
 
 import { normalizeName } from "../../shared/names.js";
-import { handleCollection, queryTopShotProfile } from "./collection.js";
+import { handleCollection, queryTopShotProfile, discountSetTier } from "./collection.js";
 
 var FLOW_REST = "https://rest-mainnet.onflow.org/v1";
 var TOPSHOT_ADDR = "0x0b2a3299cc857e29";
@@ -811,6 +811,37 @@ export default {
     return withCors(response);
   }
 };
+
+// Lowest current Common/Fandom listing per player, from the editions snapshot
+// (Run 5 Historic: you need a Moment to play a player, and Common/Fandom is the
+// cheapest tier). Plain market data for the Fast Break Historic tables: no
+// filtering or picking is done on it. Coverage: the snapshot knows only editions
+// it has seen listed since indexing began, so a player can show no price.
+export function commonFandomLowAsks(snapshot, names) {
+  const want = names && names.length ? new Set(names.map((n) => normalizeName(n))) : null;
+  const out = {};
+  for (const e of snapshot?.editions || []) {
+    if (e.lowAsk == null || !e.playerName) continue;
+    if (e.league && String(e.league).toUpperCase() !== "NBA") continue;
+    const tier = discountSetTier(e.setName, e.tier);
+    if (tier !== "Common" && tier !== "Fandom") continue;
+    const k = normalizeName(e.playerName);
+    if (want && !want.has(k)) continue;
+    const cur = out[k];
+    if (!cur || e.lowAsk < cur.lowAsk) out[k] = { name: e.playerName, lowAsk: e.lowAsk, setName: e.setName || null, tier, listings: e.activeListingCount ?? null };
+  }
+  return out;
+}
+async function handleCfLowAsk(request, env, url) {
+  const token = request.headers.get("X-Tome-Internal");
+  if (!env.TOME_INTERNAL_TOKEN || !token || token.trim() !== String(env.TOME_INTERNAL_TOKEN).trim()) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  const names = (url.searchParams.get("names") || "").split("|").map((s) => s.trim()).filter(Boolean);
+  const snapshotRaw = await env.TOPSHOT_KV.get(EDITIONS_SNAPSHOT_KEY);
+  const snapshot = snapshotRaw ? JSON.parse(snapshotRaw) : null;
+  return Response.json({ asOf: snapshot?.builtAt || null, players: commonFandomLowAsks(snapshot, names) });
+}
 async function handleRequest(request, env) {
   const url = new URL(request.url);
   if (url.pathname === "/health") {
@@ -863,6 +894,9 @@ async function handleRequest(request, env) {
   }
   if (url.pathname === "/api/topshot/eligible" && request.method === "GET") {
     return handleEligible(request, env, url);
+  }
+  if (url.pathname === "/api/topshot/cf-lowask" && request.method === "GET") {
+    return handleCfLowAsk(request, env, url);
   }
   if (url.pathname === "/admin/sweep-sets-range" && request.method === "POST") {
     if (!checkAdminAuth(request, env)) return new Response("Unauthorized", { status: 401 });
