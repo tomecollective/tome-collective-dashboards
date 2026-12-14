@@ -12,6 +12,7 @@
 // player identity from the editions snapshot or the plays:index map (both
 // built by the indexer / eligibility route), low ask from the snapshot.
 import { normalizeName } from "../../shared/names.js";
+import { verifiedTier } from "./set-tiers.js";
 
 const TOPSHOT_CONTRACT = "0x0b2a3299cc857e29"; // same import as the editions indexer
 const FLOW_REST_URL = "https://rest-mainnet.onflow.org/v1";
@@ -36,14 +37,13 @@ const TIER_RANK = { Ultimate: 4, Legendary: 3, Rare: 2, Fandom: 1, Common: 1 };
 // midpoint. Legendary / Ultimate cutoffs are NOT known yet; null means "value never
 // lifts a Moment to that tier" until a real data point lands.
 export const VALUE_TIER_MIN_PRICE = { Ultimate: null, Legendary: null, Rare: 3.5 };
-// Sets whose Top Shot discount does not follow our set-tier classification. Fresh
-// Threads is classed Rare by name, but two players holding only cheap Fresh
-// Threads (about $0.23) get 5% in the game, so for discounts it counts as Fandom
-// and only value can lift it. Two data points; revisit if a counter-example shows.
-const DISCOUNT_SET_TIER_OVERRIDES = [{ pattern: /^Fresh Threads$/i, tier: "Fandom" }];
-export function discountSetTier(setName, tier) {
-  for (const o of DISCOUNT_SET_TIER_OVERRIDES) if (o.pattern.test(setName || "")) return o.tier;
-  return tier;
+// Set tier for discounts comes from the verified list in set-tiers.js (read on Top
+// Shot's marketplace, Dec 14 2026), per edition so mixed sets work. A set that isn't
+// on the list is "Unknown" (no set tier) instead of a guess. The old Fresh Threads
+// override is gone: the cheap Fresh Threads it was written for (/11111 and /2023
+// editions) are Common on the marketplace, and the rest are Rare.
+export function discountTier(setID, circulation) {
+  return verifiedTier(setID, circulation) || "Unknown";
 }
 const VALUE_TIER_ORDER = ["Ultimate", "Legendary", "Rare"];
 export function valueTier(price) {
@@ -186,7 +186,8 @@ function buildCollection({ address, username, moments, total, inventory, snapsho
       continue;
     }
     const setName = ed?.setName || set?.name || null;
-    const setTier = discountSetTier(setName, set?.tier || ed?.tier || "Unknown");
+    const circulation = set?.circulationByPlay?.[String(m.playID)] ?? ed?.circulation ?? null;
+    const setTier = discountTier(m.setID, circulation);
     const value = ed?.avgSalePrice ?? ed?.marketValue ?? ed?.lowAsk ?? null;
     const tier = effectiveTier(setTier, value);
     const moment = {
