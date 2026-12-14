@@ -19,7 +19,7 @@
 // when the automation first ran are marked as skipped, never backfilled.
 
 import { normalizeName } from "../../shared/names.js";
-import { prepareHistoric, optimizeSlate } from "./exports.js";
+import { prepareHistoric, optimizeSlate, rpOf } from "./exports.js";
 
 export const HISTORIC_AUTO_CRON = "3-58/5 0-9 * * *"; // every 5 min, 00:03-09:58 UTC (evening ET)
 export const HISTORIC_AUTO_STATE_KEY = "fastbreak:historic:auto";
@@ -27,7 +27,7 @@ export const HISTORIC_PAGE = "https://nbatopshot.com/fastbreak?league=simulation
 export const DELAY_AFTER_LAST_TIP_MS = 15 * 60 * 1000;
 // One record per Historic day (ET date of the contest lock), written when its box
 // scores load: every player's line and Fast Break score that night, plus the
-// lineup the data had on top before the games (no collector discount).
+// lineup the data had on top before the games (Common/Fandom, 5% off every player).
 export const HISTORIC_RESULTS_PREFIX = "fastbreak:historic:results:";
 const MAX_BROWSER_ATTEMPTS = 4; // per contest; keeps a bad night well inside Browser Run's free 10 min/day
 const MAX_AGE_AFTER_LOCK_MS = 36 * 3600 * 1000; // never chase a contest older than this
@@ -331,7 +331,7 @@ export function buildResultsRecord(before, contest, result) {
       const byName = Object.fromEntries(D.players.map((p) => [p.n, p]));
       const pool = slate.players.map((n) => byName[n]).filter(Boolean);
       const best = optimizeSlate(D, pool).best;
-      if (best.length) dataTopLineup = { players: best.map((p) => p.n), rpUsed: best.reduce((a, p) => a + p.rp, 0), projected: Math.round(best.reduce((a, p) => a + p.blend, 0) * 10) / 10 };
+      if (best.length) dataTopLineup = { players: best.map((p) => p.n), rpUsed: best.reduce((a, p) => a + rpOf(p), 0), projected: Math.round(best.reduce((a, p) => a + p.blend, 0) * 10) / 10 };
     } catch {
       dataTopLineup = null;
     }

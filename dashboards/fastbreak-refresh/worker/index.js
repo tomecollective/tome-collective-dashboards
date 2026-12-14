@@ -38,7 +38,7 @@ import {
 } from "./historic.js";
 import { normalizeName } from "../../shared/names.js";
 import { HISTORIC_AUTO_CRON, HISTORIC_RESULTS_PREFIX, runHistoricAutoTick, ingestContest, fetchSchedule, historicAutoStatus } from "./historic-auto.js";
-import { dayTable, historicExport, historicResults, toCSV, exportMarkdown } from "./exports.js";
+import { dayTable, historicExport, historicResults, toCSV, exportMarkdown, HISTORIC_PRICE_HEADER } from "./exports.js";
 
 const BDL_ROOT = "https://api.balldontlie.io";
 const PLAYER_CHUNK_SIZE = 10; // per_page max is 100, so 10 players * 10 games/player = 100 rows
@@ -2255,10 +2255,38 @@ async function exportDay(env, { league, date, mode }) {
   };
 }
 
+// Lowest current Common/Fandom listing per Historic player, from the tome-topshot
+// index (service binding TOPSHOT, internal token). Cached 15 minutes in KV. Plain
+// market data for the tables; nothing filters or picks players by price.
+const HISTORIC_PRICES_KEY = "fastbreak:historic:cfprices";
+const HISTORIC_PRICES_TTL_MS = 15 * 60 * 1000;
+async function historicCfPrices(env, data) {
+  try {
+    const cached = await loadJSON(env, HISTORIC_PRICES_KEY);
+    if (cached && cached.fetchedAt && Date.now() - Date.parse(cached.fetchedAt) < HISTORIC_PRICES_TTL_MS) return cached;
+    if (!env.TOME_INTERNAL_TOKEN) return { error: "TOME_INTERNAL_TOKEN is not set on this Worker", players: {} };
+    const names = [...new Set((data.players || []).map((p) => p.n))].join("|");
+    const path = `/api/topshot/cf-lowask?names=${encodeURIComponent(names)}`;
+    const init = { headers: { "X-Tome-Internal": env.TOME_INTERNAL_TOKEN } };
+    let res = null;
+    if (env.TOPSHOT) res = await env.TOPSHOT.fetch(`https://internal${path}`, init);
+    else if (env.TOPSHOT_URL) res = await fetch(`${String(env.TOPSHOT_URL).replace(/\/$/, "")}${path}`, init);
+    if (!res) return { error: "no TOPSHOT service binding", players: {} };
+    if (!res.ok) return { error: `Top Shot index answered HTTP ${res.status}`, players: {} };
+    const b = await res.json();
+    const out = { asOf: b.asOf || null, fetchedAt: new Date().toISOString(), players: b.players || {} };
+    await env.FASTBREAK_KV.put(HISTORIC_PRICES_KEY, JSON.stringify(out));
+    return out;
+  } catch (err) {
+    return { error: String(err && err.message || err).slice(0, 200), players: {} };
+  }
+}
+
 async function exportHistoric(env, { date, slateIndex, lineup }) {
   const data = await loadJSON(env, HISTORIC_OPTIMIZER_KEY);
   if (!data) return { error: "Historic optimizer data has not been uploaded yet." };
-  const h = historicExport(data, { todayET: todayStr(), date, slateIndex });
+  const prices = await historicCfPrices(env, data);
+  const h = historicExport(data, { todayET: todayStr(), date, slateIndex, prices });
   // Yesterday = the slate before this one; its results record, if the box
   // scores loaded automatically (see historic-auto.js).
   const prev = h.slateIndex > 0 ? data.slates[h.slateIndex - 1] : null;
@@ -2433,10 +2461,10 @@ export default {
           return exportResponse(toCSV(y.table.headers, y.table.rows), "csv");
         }
         if (name === "historic-lineup") {
-          if (format === "json") return exportResponse({ updated: h.updated, budget: h.budget, lineupSize: h.lineupSize, slate: h.slate, lineup: h.lineup, alternates: h.alternates }, "json");
+          if (format === "json") return exportResponse({ updated: h.updated, budget: h.budget, lineupSize: h.lineupSize, slate: h.slate, lineup: h.lineup, alternates: h.alternates, pricesAsOf: h.pricesAsOf, pricesNote: h.pricesNote }, "json");
           const rows = [];
-          [h.lineup, ...h.alternates].forEach((l, i) => l && l.players.forEach((p) => rows.push([i === 0 ? "Top" : `Alternate ${i}`, p.name, p.team, p.rp, p.blend.toFixed(1)])));
-          return exportResponse(toCSV(["Lineup", "Player", "Team", "RP", "Blend"], rows), "csv");
+          [h.lineup, ...h.alternates].forEach((l, i) => l && l.players.forEach((p) => rows.push([i === 0 ? "Top" : `Alternate ${i}`, p.name, p.team, p.rp, p.blend.toFixed(1), p.cfLowAsk == null ? "" : p.cfLowAsk.toFixed(2)])));
+          return exportResponse(toCSV(["Lineup", "Player", "Team", "RP", "Blend", HISTORIC_PRICE_HEADER], rows), "csv");
         }
         const t = name === "historic-slate" ? h.slateTable : h.playersTable;
         if (format === "csv") return exportResponse(toCSV(t.headers, t.rows), "csv");
@@ -2816,6 +2844,21 @@ export default {
       } catch (err) {
         return json({ error: err.message }, 500);
       }
+    }
+
+    if (url.pathname === "/api/fastbreak/historic/prices" && request.method === "GET") {
+      const gate = await subscriberGate(request, url, env);
+      if (gate) return gate;
+      const data = await loadJSON(env, HISTORIC_OPTIMIZER_KEY);
+      if (!data) return json({ error: "Historic optimizer data has not been uploaded yet." }, 404);
+      const pr = await historicCfPrices(env, data);
+      // byName: keyed by the exact names the optimizer data uses, so the page needs no matching.
+      const byName = {};
+      for (const p of data.players || []) {
+        const x = pr.players ? pr.players[normalizeName(p.n)] : null;
+        if (x && typeof x.lowAsk === "number") byName[p.n] = x.lowAsk;
+      }
+      return json({ asOf: pr.asOf || null, error: pr.error || null, byName });
     }
 
     if (url.pathname === "/api/fastbreak/historic/optimizer" && request.method === "POST") {
