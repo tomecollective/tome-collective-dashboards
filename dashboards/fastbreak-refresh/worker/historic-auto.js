@@ -365,6 +365,78 @@ export async function fetchSchedule(env, fetchImpl = fetch) {
   return contests;
 }
 
+// NBA team id -> abbreviation (the ids Top Shot's contests use). Same map as
+// dashboards/lines/build_historic_run.py.
+export const NBA_TEAM_IDS = {
+  1610612737: "ATL", 1610612738: "BOS", 1610612739: "CLE", 1610612740: "NOP", 1610612741: "CHI",
+  1610612742: "DAL", 1610612743: "DEN", 1610612744: "GSW", 1610612745: "HOU", 1610612746: "LAC",
+  1610612747: "LAL", 1610612748: "MIA", 1610612749: "MIL", 1610612750: "MIN", 1610612751: "BKN",
+  1610612752: "NYK", 1610612753: "ORL", 1610612754: "IND", 1610612755: "PHI", 1610612756: "PHX",
+  1610612757: "POR", 1610612758: "SAC", 1610612759: "SAS", 1610612760: "OKC", 1610612761: "TOR",
+  1610612762: "UTA", 1610612763: "MEM", 1610612764: "WAS", 1610612765: "DET", 1610612766: "CHA",
+};
+const SLATE_KEEP_DAYS = 30;
+const slateLabel = (date) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  return `${d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}, ${d.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} ${d.getUTCDate()}`;
+};
+
+// Add a slate for every contest of the newest run on Top Shot's page that the
+// dataset has no slate for yet (same rules as build_historic_run.py's merge):
+// date = ET date of the contest lock, teams = the teams in its games, pool =
+// every dataset player on those teams at his current RP. Slates already in the
+// dataset (e.g. from the roster paste) are never changed. Dated slates older
+// than 30 days are dropped to keep the dataset small. Returns what changed.
+export function mergeRunSlates(D, contests, { todayET } = {}) {
+  const runs = contests.filter((c) => c.runId && c.locksAt);
+  if (!runs.length) return { added: [], problems: ["no contests with a run id"] };
+  const newest = runs.reduce((a, b) => (b.locksAt > a.locksAt ? b : a)).runId;
+  const byTeam = {};
+  for (const p of D.players || []) (byTeam[p.t || ""] ||= []).push(p.n);
+  const have = new Set((D.slates || []).map((s) => s.date).filter(Boolean));
+  const added = [], problems = [];
+  for (const c of runs.filter((x) => x.runId === newest)) {
+    const date = contestDateET(c);
+    if (!date || have.has(date)) continue;
+    if (todayET && date < todayET) continue; // past days never show as tabs
+    const teams = [];
+    for (const g of c.games) for (const id of [g.home, g.away]) {
+      const ab = NBA_TEAM_IDS[id];
+      if (!ab) { problems.push(`${date}: unmapped team id ${id}`); continue; }
+      if (!teams.includes(ab)) teams.push(ab);
+    }
+    const players = [];
+    for (const t of teams) {
+      if (!byTeam[t]) problems.push(`${date}: no players in the dataset for ${t}`);
+      players.push(...(byTeam[t] || []));
+    }
+    if (!players.length) { problems.push(`${date}: empty pool, no slate added`); continue; }
+    added.push({ label: slateLabel(date), date, teams: teams.sort(), players, auto: true });
+    have.add(date);
+  }
+  if (added.length) {
+    let slates = [...(D.slates || []), ...added];
+    if (todayET) {
+      const cutoff = new Date(Date.parse(`${todayET}T00:00:00Z`) - SLATE_KEEP_DAYS * 86400000).toISOString().slice(0, 10);
+      slates = slates.filter((s) => !s.date || s.date >= cutoff);
+    }
+    D.slates = slates.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  }
+  return { run: newest, added: added.map((s) => s.date), problems };
+}
+
+export async function syncRunSlates(env, contests, { validate, todayET, dryRun = false } = {}) {
+  const D = await loadJSON(env, "fastbreak:historic:optimizer");
+  if (!D) return { added: [], problems: ["Historic optimizer data has not been uploaded yet"] };
+  const r = mergeRunSlates(D, contests, { todayET });
+  if (r.added.length) {
+    const problem = validate ? validate(D) : null;
+    if (problem) throw new Error(`dataset failed validation after adding slates: ${problem}`);
+    if (!dryRun) await saveJSON(env, "fastbreak:historic:optimizer", D);
+  }
+  return r;
+}
+
 // Load one contest's box scores into the dataset. dryRun returns the preview
 // without saving. Used by the cron tick and by the admin run route.
 export async function ingestContest(env, contest, { validate, dryRun = false } = {}) {
@@ -393,7 +465,11 @@ export async function runHistoricAutoTick(env, { validate, now = Date.now(), fet
   state.done ||= {};
   state.attempts ||= {};
   state.lastTickAt = new Date(now).toISOString();
-  if (state.waitUntil && now < Date.parse(state.waitUntil)) {
+  // Once per ET day, read the schedule even while sleeping, so a new run's days
+  // show up as Historic tabs without anyone uploading slates.
+  const todayET = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  const slateSyncDue = state.slatesSyncedOn !== todayET;
+  if (state.waitUntil && now < Date.parse(state.waitUntil) && !slateSyncDue) {
     await saveJSON(env, HISTORIC_AUTO_STATE_KEY, state);
     return { action: "waiting", until: state.waitUntil };
   }
@@ -403,10 +479,24 @@ export async function runHistoricAutoTick(env, { validate, now = Date.now(), fet
     contests = await fetchSchedule(env, fetchImpl);
     state.lastScheduleOkAt = state.lastTickAt;
   } catch (err) {
+    if (slateSyncDue && state.waitUntil && now < Date.parse(state.waitUntil)) {
+      // Keep the existing sleep; try the slate sync again on the next tick.
+      state.lastError = `${state.lastTickAt} schedule: ${err.message}`.slice(0, 300);
+      await saveJSON(env, HISTORIC_AUTO_STATE_KEY, state);
+      return { action: "schedule-error", error: err.message };
+    }
     state.lastError = `${state.lastTickAt} schedule: ${err.message}`.slice(0, 300);
     state.waitUntil = new Date(now + 30 * 60 * 1000).toISOString();
     await saveJSON(env, HISTORIC_AUTO_STATE_KEY, state);
     return { action: "schedule-error", error: err.message };
+  }
+
+  try {
+    const sync = await syncRunSlates(env, contests, { validate, todayET });
+    state.slatesSyncedOn = todayET;
+    state.lastSlateSync = { at: state.lastTickAt, run: sync.run, added: sync.added, problems: (sync.problems || []).slice(0, 10) };
+  } catch (err) {
+    state.lastError = `${state.lastTickAt} slates: ${err.message}`.slice(0, 300);
   }
 
   // First run ever: everything already past its due time is history the

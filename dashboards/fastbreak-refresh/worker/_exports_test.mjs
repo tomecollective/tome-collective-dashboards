@@ -50,12 +50,15 @@ const pageSrc = [
   between("function hxBest(pool, ban) {", "function hxDiscButtons"),
   between("const hxPPR = ", "const hxPPRCell"),
 ].join("\n");
-const page = new Function("hx", "HX_PCTS", `const HX_DEFAULT_PCT = 5;\n${pageSrc}; return { hxPrepare, hxBest, hxOptimize, hxRP, hxPPR, hxSum, hxVal };`);
+// The page starts every player Out (0); the public Common/Fandom lineup is the page's
+// optimizer with every player marked Common/Fandom (5%), so tests inject the default.
+assert.match(html, /const HX_DEFAULT_PCT = 0;/, "page starts everyone Out");
+const page = new Function("hx", "HX_PCTS", "HX_DEFAULT_PCT", `${pageSrc}; return { hxPrepare, hxBest, hxOptimize, hxRP, hxPPR, hxSum, hxVal };`);
 
-function pageRun(dataset, slateIdx) {
+function pageRun(dataset, slateIdx, defaultPct = 5) {
   const D = JSON.parse(JSON.stringify(dataset));
   const hx = { data: null, players: [], byName: {}, slateIdx, rating: "blend", disc: {}, excluded: new Set(), result: null };
-  const P = page(hx, [0, 5, 10, 15, 20]);
+  const P = page(hx, [0, 5, 10, 15, 20], defaultPct);
   hx.data = P.hxPrepare(D);
   hx.players = hx.data.players;
   hx.byName = Object.fromEntries(hx.players.map((p) => [p.n, p]));
@@ -63,6 +66,12 @@ function pageRun(dataset, slateIdx) {
   globalThis.hxSlatePlayers = () => hx.data.slates[hx.slateIdx].players.map((n) => hx.byName[n]).filter(Boolean);
   P.hxOptimize();
   return { hx, P };
+}
+
+// 0) A new reader (no tiers set, everyone Out) gets no lineup.
+{
+  const { hx } = pageRun(DATA, 1, 0);
+  assert.deepEqual(hx.result.best, []);
 }
 
 // 1) Blend / range numbers match the page exactly.
@@ -160,7 +169,7 @@ assert.equal((await call("/api/fastbreak/historic/optimizer?key=sub-key")).statu
   assert.equal(r.status, 200);
   assert.match(r.headers.get("Content-Type"), /text\/csv/);
   const lines = (await r.text()).split("\n");
-  assert.equal(lines[0], "Player,Team,Base RP,Your RP,Discount %,AVG,Blend,Pts/RP,Obs. avg,Last 10,Floor,Ceiling,Low,High,Skipped,C/F Low Ask ($)");
+  assert.equal(lines[0], "Player,Team,Base RP,Your RP,Discount %,AVG,Blend,Pts/RP,Obs. avg,Last 10,Floor,Ceiling,Low,High,Skipped,Moment Low Ask ($),Low Ask Tier");
   assert.equal(lines.length, 1 + slateB.length);
 }
 {
@@ -170,22 +179,22 @@ assert.equal((await call("/api/fastbreak/historic/optimizer?key=sub-key")).statu
   const penv = { ...env, TOME_INTERNAL_TOKEN: "tok", TOPSHOT: { async fetch(u, init) {
     calls++;
     assert.equal(init.headers["X-Tome-Internal"], "tok");
-    assert.match(String(u), /\/api\/topshot\/cf-lowask\?names=/);
-    return Response.json({ asOf: "2026-12-14T18:00:00Z", players: { [normalizeName(first.n)]: { name: first.n, lowAsk: 3.5 } } });
+    assert.match(String(u), /\/api\/topshot\/moment-lowask\?names=/);
+    return Response.json({ asOf: "2026-12-14T18:00:00Z", players: { [normalizeName(first.n)]: { name: first.n, lowAsk: 3.5, tier: "R", byTier: { "C/F": 4.1, R: 3.5 } } } });
   } } };
   const pcall = (path) => worker.fetch(new Request("https://w.example" + path), penv);
   const lines = (await (await pcall("/api/fastbreak/export/historic-slate.csv?key=export-key&date=2026-11-18")).text()).split("\n");
   const row = lines.find((l) => l.startsWith(first.n + ","));
-  assert.ok(row && row.endsWith(",3.50"), row);
+  assert.ok(row && row.endsWith(",3.50,R"), row);
   const pj = await (await pcall("/api/fastbreak/historic/prices?key=sub-key")).json();
   assert.equal(pj.asOf, "2026-12-14T18:00:00Z");
-  assert.equal(pj.byName[first.n], 3.5);
+  assert.deepEqual(pj.byName[first.n], { ask: 3.5, tier: "R", byTier: { "C/F": 4.1, R: 3.5 } });
   assert.equal(calls, 1); // second read served from the 15-minute KV cache
   assert.equal((await pcall("/api/fastbreak/historic/prices?key=wrong")).status, 401);
   const lj = await (await pcall("/api/fastbreak/export/historic-lineup.json?key=sub-key&date=2026-11-18")).json();
   assert.equal(lj.pricesAsOf, "2026-12-14T18:00:00Z");
-  assert.ok("cfLowAsk" in lj.lineup.players[0]);
-  await KV.delete("fastbreak:historic:cfprices");
+  assert.ok("lowAsk" in lj.lineup.players[0] && "lowAskTier" in lj.lineup.players[0]);
+  await KV.delete("fastbreak:historic:lowasks");
 }
 {
   const r = await call("/api/fastbreak/export/historic-lineup.json?key=sub-key&date=2026-11-18");
