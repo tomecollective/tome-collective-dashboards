@@ -31,15 +31,16 @@ VALUE_TIER_MIN_PRICE.Legendary = null; VALUE_TIER_MIN_PRICE.Ultimate = null;
 const body = T.buildCollection({
   address: "0xabc", username: null, total: 3,
   moments: [
-    { id: "1", setID: 1, playID: 10, serial: 142 },   // Fandom, $15 -> Rare
-    { id: "2", setID: 2, playID: 10, serial: 9000 },  // Common, $0.30
-    { id: "3", setID: 2, playID: 11, serial: 455 },   // Common, $2.82
+    { id: "1", setID: 49, playID: 10, serial: 142 },  // Vintage Vibes (Fandom, verified), $15 -> Rare
+    { id: "2", setID: 48, playID: 10, serial: 9000 }, // Archive Set (Common, verified), $0.30
+    { id: "3", setID: 48, playID: 11, serial: 455 },  // Archive Set, $2.82
   ],
-  inventory: { 1: { name: "Run It Back: Phantom Threads", tier: "Fandom" }, 2: { name: "Archive Set", tier: "Common" } },
+  // Inventory tiers here are deliberately wrong: the verified list wins.
+  inventory: { 49: { name: "Vintage Vibes", tier: "Rare" }, 48: { name: "Archive Set", tier: "Fandom" } },
   snapshot: { editions: [
-    { setID: 1, playID: 10, playerName: "Allen Iverson", avgSalePrice: 15, lowAsk: 15 },
-    { setID: 2, playID: 10, playerName: "Allen Iverson", lowAsk: 0.3 },
-    { setID: 2, playID: 11, playerName: "Artis Gilmore", avgSalePrice: 2.82, lowAsk: 4.99 },
+    { setID: 49, playID: 10, playerName: "Allen Iverson", avgSalePrice: 15, lowAsk: 15 },
+    { setID: 48, playID: 10, playerName: "Allen Iverson", lowAsk: 0.3 },
+    { setID: 48, playID: 11, playerName: "Artis Gilmore", avgSalePrice: 2.82, lowAsk: 4.99 },
   ] },
   playsIndex: {},
 });
@@ -48,16 +49,35 @@ const ag = body.players.find((p) => p.name === "Artis Gilmore");
 eq("Iverson best tier", ai.best.tier, "Rare");
 eq("Iverson best came from value", ai.moments[0].tierSource, "value");
 eq("Gilmore best tier", ag.best.tier, "Common");
-// Fresh Threads override end to end.
+// Fresh Threads: the cheap /11111 set (id 55) is Common on the marketplace, so Ibaka
+// stays at 5% (game 5%); a later Fresh Threads (id 93, /425) is Rare.
 const ft = T.buildCollection({ address: "0xabc", username: null, total: 1,
-  moments: [{ id: "9", setID: 3, playID: 20, serial: 9047 }],
-  inventory: { 3: { name: "Fresh Threads", tier: "Rare" } },
-  snapshot: { editions: [{ setID: 3, playID: 20, playerName: "Serge Ibaka", avgSalePrice: 0.23, lowAsk: 0.47 }] }, playsIndex: {} });
-eq("Ibaka cheap Fresh Threads best tier", ft.players[0].best.tier, "Fandom");
+  moments: [{ id: "9", setID: 55, playID: 20, serial: 9047 }],
+  inventory: { 55: { name: "Fresh Threads", tier: "Rare" } },
+  snapshot: { editions: [{ setID: 55, playID: 20, playerName: "Serge Ibaka", avgSalePrice: 0.23, lowAsk: 0.47 }] }, playsIndex: {} });
+eq("Ibaka cheap Fresh Threads best tier", ft.players[0].best.tier, "Common");
 const ft2 = T.buildCollection({ address: "0xabc", username: null, total: 1,
-  moments: [{ id: "9", setID: 3, playID: 21, serial: 12 }],
-  inventory: { 3: { name: "Fresh Threads", tier: "Rare" } },
-  snapshot: { editions: [{ setID: 3, playID: 21, playerName: "Some Star", avgSalePrice: 13.69, lowAsk: 15 }] }, playsIndex: {} });
+  moments: [{ id: "9", setID: 55, playID: 21, serial: 12 }],
+  inventory: { 55: { name: "Fresh Threads", tier: "Common" } },
+  snapshot: { editions: [{ setID: 55, playID: 21, playerName: "Some Star", avgSalePrice: 13.69, lowAsk: 15 }] }, playsIndex: {} });
 eq("Valuable Fresh Threads lifted by value", ft2.players[0].best.tier, "Rare");
+const ft3 = T.buildCollection({ address: "0xabc", username: null, total: 1,
+  moments: [{ id: "9", setID: 93, playID: 22, serial: 300 }],
+  inventory: { 93: { name: "Fresh Threads", tier: "Fandom" } },
+  snapshot: { editions: [{ setID: 93, playID: 22, playerName: "Other", avgSalePrice: 1, lowAsk: 1 }] }, playsIndex: {} });
+eq("Fresh Threads id 93 is Rare", ft3.players[0].best.tier, "Rare");
+// Mixed set: The Anthology: LeBron James (id 100) is Legendary for small editions.
+const an = T.buildCollection({ address: "0xabc", username: null, total: 2,
+  moments: [{ id: "a", setID: 100, playID: 30, serial: 5 }, { id: "b", setID: 100, playID: 31, serial: 5 }],
+  inventory: { 100: { name: "The Anthology: LeBron James", tier: "Legendary", circulationByPlay: { 30: 45, 31: 497 } } },
+  snapshot: { editions: [{ setID: 100, playID: 30, playerName: "LeBron James", lowAsk: 0.5 }, { setID: 100, playID: 31, playerName: "LeBron James 2", lowAsk: 0.5 }] }, playsIndex: {} });
+eq("Anthology /45 is Legendary", an.players.find((p) => p.name === "LeBron James").best.tier, "Legendary");
+eq("Anthology /497 is Rare", an.players.find((p) => p.name === "LeBron James 2").best.tier, "Rare");
+// A set not on the verified list has no set tier (no guess).
+const un = T.buildCollection({ address: "0xabc", username: null, total: 1,
+  moments: [{ id: "u", setID: 1, playID: 40, serial: 1 }],
+  inventory: { 1: { name: "Genesis", tier: "Founders" } },
+  snapshot: { editions: [{ setID: 1, playID: 40, playerName: "Old", lowAsk: 1 }] }, playsIndex: {} });
+eq("Unverified set has no set tier", un.players[0].moments[0].setTier, "Unknown");
 if (fails) { console.error(fails + " failure(s)"); process.exit(1); }
 console.log("ALL VALUE-TIER TESTS PASSED");

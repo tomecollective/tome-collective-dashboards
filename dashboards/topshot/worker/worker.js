@@ -7,7 +7,8 @@
 //             + POST /admin/sweep-sets-range (incremental set sweep)
 
 import { normalizeName } from "../../shared/names.js";
-import { handleCollection, queryTopShotProfile, discountSetTier } from "./collection.js";
+import { handleCollection, queryTopShotProfile } from "./collection.js";
+import { verifiedTier, verifiedSetLabel } from "./set-tiers.js";
 
 var FLOW_REST = "https://rest-mainnet.onflow.org/v1";
 var TOPSHOT_ADDR = "0x0b2a3299cc857e29";
@@ -44,6 +45,19 @@ var TIER_OVERRIDES = {
   3: "Ultimate",
   4: "Legendary"
 };
+// Set tier for the inventory: the verified list first ("Mixed" for sets whose tier
+// depends on edition size), else the old guess (name pattern / overrides / modal
+// mint count), which is kept only for display of sets not on the list (WNBA, new
+// releases). Prices and discounts never use a guessed tier.
+function inventoryTier(setID, name, stats) {
+  return verifiedSetLabel(setID) || TIER_OVERRIDES[setID] || classifyByNamePattern(name) || (stats ? classifyTier(Object.values(stats.circulationByPlay)) : "Unknown");
+}
+// Tier of one edition: verified (per edition size for mixed sets), else the
+// inventory's set tier.
+function editionTier(e, inventory) {
+  const circ = e.circulation ?? inventory[e.setID]?.circulationByPlay?.[String(e.playID)] ?? null;
+  return verifiedTier(e.setID, circ) || inventory[e.setID]?.tier || "Unknown";
+}
 function classifyTier(counts) {
   if (!counts || counts.length === 0) return "Unknown";
   const freq = new Map();
@@ -409,7 +423,7 @@ async function buildPlayerIndex(env) {
   const inventory = inventoryRaw ? JSON.parse(inventoryRaw) : {};
   const byPlayer = {};
   for (const e of editions) {
-    const tier = inventory[e.setID]?.tier;
+    const tier = editionTier(e, inventory);
     if (tier !== "Common" || !e.playerName) continue;
     const value = e.marketValue ?? e.lowAsk;
     if (value == null) continue;
@@ -449,8 +463,8 @@ async function runSetSweep(env, maxSetID) {
     const name = await getSetName(setID);
     if (!name) continue;
     const stats = await getSetCirculationStats(setID);
-    const tier = TIER_OVERRIDES[setID] || classifyByNamePattern(name) || (stats ? classifyTier(Object.values(stats.circulationByPlay)) : "Unknown");
-    inventory[setID] = { name, tier, ...stats };
+    const tier = inventoryTier(setID, name, stats);
+    inventory[setID] = { name, tier, tierVerified: !!verifiedSetLabel(setID), ...stats };
   }
   await kv.put("sets:inventory", JSON.stringify(inventory));
   return { setsFound: Object.keys(inventory).length };
@@ -512,10 +526,11 @@ async function updateEditionsSnapshot(env, touched) {
   const inventory = inventoryRaw ? JSON.parse(inventoryRaw) : {};
   const byKey = new Map(snapshot.editions.map((e) => [e.setID + "_" + e.playID, e]));
   for (const e of touched) {
+    const circulation = inventory[e.setID]?.circulationByPlay?.[String(e.playID)] ?? null;
     byKey.set(e.setID + "_" + e.playID, {
       ...e,
-      tier: inventory[e.setID]?.tier || "Unknown",
-      circulation: inventory[e.setID]?.circulationByPlay?.[String(e.playID)] ?? null
+      circulation,
+      tier: editionTier({ ...e, circulation }, inventory)
     });
   }
   snapshot.editions = [...byKey.values()];
@@ -530,8 +545,8 @@ async function rebuildEditionsSnapshot(env) {
   const inventoryRaw = await kv.get("sets:inventory");
   const inventory = inventoryRaw ? JSON.parse(inventoryRaw) : {};
   for (const e of editions) {
-    e.tier = inventory[e.setID]?.tier || "Unknown";
     e.circulation = inventory[e.setID]?.circulationByPlay?.[String(e.playID)] ?? null;
+    e.tier = editionTier(e, inventory);
   }
   await kv.put(EDITIONS_SNAPSHOT_KEY, JSON.stringify({ builtAt: new Date().toISOString(), editions }));
   return { editionsSnapshotted: editions.length };
@@ -728,8 +743,8 @@ async function runSetSweepRange(env, fromID, toID) {
     if (!name) continue;
     calls++;
     const stats = await getSetCirculationStats(setID);
-    const tier = TIER_OVERRIDES[setID] || classifyByNamePattern(name) || (stats ? classifyTier(Object.values(stats.circulationByPlay)) : "Unknown");
-    inventory[setID] = { name, tier, ...stats };
+    const tier = inventoryTier(setID, name, stats);
+    inventory[setID] = { name, tier, tierVerified: !!verifiedSetLabel(setID), ...stats };
     added++;
   }
   await kv.put("sets:inventory", JSON.stringify(inventory));
@@ -823,7 +838,7 @@ export function commonFandomLowAsks(snapshot, names) {
   for (const e of snapshot?.editions || []) {
     if (e.lowAsk == null || !e.playerName) continue;
     if (e.league && String(e.league).toUpperCase() !== "NBA") continue;
-    const tier = discountSetTier(e.setName, e.tier);
+    const tier = verifiedTier(e.setID, e.circulation);
     if (tier !== "Common" && tier !== "Fandom") continue;
     const k = normalizeName(e.playerName);
     if (want && !want.has(k)) continue;
@@ -843,7 +858,9 @@ export function momentLowAsks(snapshot, names) {
   for (const e of snapshot?.editions || []) {
     if (e.lowAsk == null || !e.playerName) continue;
     if (e.league && String(e.league).toUpperCase() !== "NBA") continue;
-    const code = TIER_CODE[discountSetTier(e.setName, e.tier)];
+    // Verified tier only: an edition whose set isn't on the verified list has no tier
+    // and is left out, rather than shown under a guessed tier.
+    const code = TIER_CODE[verifiedTier(e.setID, e.circulation)];
     if (!code) continue;
     const k = normalizeName(e.playerName);
     if (want && !want.has(k)) continue;
@@ -960,7 +977,8 @@ async function handleRequest(request, env) {
     const raw = await env.TOPSHOT_KV.get("sets:inventory");
     const inventory = raw ? JSON.parse(raw) : {};
     const tierFilter = url.searchParams.get("tier");
-    let sets = Object.entries(inventory).map(([setID, data]) => ({ setID: parseInt(setID, 10), ...data }));
+    // Verified tiers apply at read time, so a corrected list needs no re-sweep.
+    let sets = Object.entries(inventory).map(([setID, data]) => ({ setID: parseInt(setID, 10), ...data, tier: verifiedSetLabel(setID) || data.tier, tierVerified: !!verifiedSetLabel(setID) }));
     if (tierFilter) sets = sets.filter((s) => s.tier?.toLowerCase() === tierFilter.toLowerCase());
     return Response.json({ count: sets.length, sets });
   }
@@ -968,7 +986,10 @@ async function handleRequest(request, env) {
     const hasEdgeAccess = await checkEdgeAccess(request, env);
     const snapshotRaw = await env.TOPSHOT_KV.get(EDITIONS_SNAPSHOT_KEY);
     const snapshot = snapshotRaw ? JSON.parse(snapshotRaw) : null;
-    let editions = snapshot?.editions || [];
+    let editions = (snapshot?.editions || []).map((e) => {
+      const t = verifiedTier(e.setID, e.circulation);
+      return t ? { ...e, tier: t, tierVerified: true } : { ...e, tierVerified: false };
+    });
     const seasonFilter = url.searchParams.get("season");
     const tierFilter = url.searchParams.get("tier");
     const leagueFilter = url.searchParams.get("league");

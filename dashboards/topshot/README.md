@@ -13,6 +13,18 @@ the exact handoff note for where that plugs in). The frontend and Worker respons
 built to not need changes when real data replaces the seed — same `moments` array shape either
 way.
 
+## Set tiers
+
+`worker/set-tiers.js` holds the NBA set tiers read on Top Shot's public marketplace on
+Dec 14, 2026 (214 sets with one tier, 7 sets whose tier depends on edition size: the five
+Anthology sets, NBA Cup, Champion's Path 2024). It is generated from
+`/mnt/project-files/fastbreak-boards/topshot-set-tiers-filled.csv` by
+`set-tiers/scripts/make_js.py` next to it. Prices (`moment-lowask`, `cf-lowask`) and
+collection discounts use only these verified tiers; an edition whose set isn't on the
+list has no tier there. The set list and editions routes apply them at read time
+(`tierVerified` says which), and fall back to the old guess (name pattern or modal
+mint count) only for display of sets not on the list, such as WNBA sets.
+
 ## My Collection (wallet lookup)
 Text field for a Flow wallet address, "Look Up Value" button, computes a total using 30-day
 average sale price. **Demo only today** — no real address-to-holdings mapping exists yet, so it
