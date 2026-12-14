@@ -4,9 +4,9 @@
 // browser (dashboards/fastbreak/index.html), so they no longer have to be
 // downloaded by hand:
 //   - Classic / Pro day table  -> downloadCSV()          (default sort: Ovr Rank)
-//   - Historic "Today's slate" -> hxDownloadCSV() slate   (Common/Fandom, 5% for everyone)
-//   - Historic "Players"       -> hxDownloadCSV() players (Common/Fandom, 5% for everyone)
-//   - Historic optimal lineup  -> hxOptimize()            (Common/Fandom, 5% for everyone)
+//   - Historic "Today's slate" -> hxDownloadCSV() slate   (no collector discount)
+//   - Historic "Players"       -> hxDownloadCSV() players (no collector discount)
+//   - Historic optimal lineup  -> hxOptimize()            (no collector discount)
 //
 // Everything here is pure (no KV, no fetch) so it can be tested in Node. The
 // math mirrors the page line for line; if you change one, change the other
@@ -69,13 +69,13 @@ export function dayTable(dashboard) {
   return { headers, rows };
 }
 
-// -- Historic (Common/Fandom: 5% off for everyone) ------------------------------------
-// Run 5 (Dec 14, 2026): Historic needs a Moment of a player to play him, so there is no
-// full-price lineup any more. The public tables price every player at the lowest tier,
-// Common/Fandom (5%), the page's default for a visitor who hasn't loaded a collection.
+// -- Historic (no collector discount) ---------------------------------------------------
+// Historic is free to play: every player at full RP. (Run 5 briefly needed a Moment to
+// play a player and these tables priced everyone at Common/Fandom 5%; Top Shot changed
+// it back on Dec 14, 2026.)
 export const HISTORIC_DEFAULT_BUDGET = 350;
 export const HISTORIC_DEFAULT_LINEUP = 5;
-export const HISTORIC_BASE_DISCOUNT = 5; // Common/Fandom
+export const HISTORIC_BASE_DISCOUNT = 0; // free to play: full RP
 
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 function pctile(a, q) {
@@ -115,7 +115,8 @@ export function defaultSlateIndex(slates, todayET) {
   return up.length ? up[0] : slates.length - 1;
 }
 
-// Your RP at Common/Fandom: nearest whole number, .5 rounds down (same as the page's hxRP).
+// Your RP at the base discount: nearest whole number, .5 rounds down (same as the page's hxRP).
+// With 0% this is the base RP.
 export const rpOf = (p) => Math.ceil((p.rp * (100 - HISTORIC_BASE_DISCOUNT) - 50) / 100);
 const ppr = (p) => { const rp = rpOf(p); return rp > 0 && p.blend != null ? p.blend / rp : null; };
 const rangeCells = (p) => [p.floor, p.ceil, p.lo, p.hi].map(f1);
@@ -146,7 +147,7 @@ export function bestLineup(pool, budget, size, ban) {
 
 const sum = (l, f) => l.reduce((a, p) => a + f(p), 0);
 
-// hxOptimize() at Common/Fandom for everyone, nobody skipped: best lineup + up to 2 alternates.
+// hxOptimize()'s no-discount lineup, nobody skipped: best lineup + up to 2 alternates.
 export function optimizeSlate(D, slatePlayers) {
   const best = bestLineup(slatePlayers, D.budget, D.lineup);
   if (!best) return { best: [], alts: [] };
@@ -189,7 +190,7 @@ const lineupOut = (l, budget, prices) => {
   };
 };
 
-// Every Historic table for one slate, at Common/Fandom (5%) for every player.
+// Every Historic table for one slate, at no collector discount.
 // opts.todayET picks the default slate; opts.slateIndex / opts.date override it.
 export function historicExport(dataset, { todayET, slateIndex, date, prices } = {}) {
   const D = prepareHistoric(dataset);
@@ -311,14 +312,14 @@ export function exportMarkdown({ generatedAt, league, date, classic, pro, histor
   day("Pro", pro);
   if (historic) {
     const h = historic;
-    out.push("", `## Historic (Common/Fandom, 5% off every player)`);
+    out.push("", `## Historic (no collector discount)`);
     if (h.error) out.push(h.error);
     else {
       out.push(`Slate: ${h.slate ? `${h.slate.label || ""}${h.slate.date ? ` (${h.slate.date})` : ""} · ${h.slate.teams.join(", ")}` : "none"} · Budget ${h.budget} RP · ${h.lineupSize} players · Data updated ${h.updated || "unknown"}`);
       if (h.lineup) {
         out.push("", `### Top projected lineup (${h.lineup.projected} projected, ${h.lineup.rpUsed}/${h.budget} RP)`);
         out.push(toMarkdownTable(["Player", "Team", "RP", "Blend", HISTORIC_PRICE_HEADER, HISTORIC_TIER_HEADER], h.lineup.players.map((p) => [p.name, p.team, p.rp, p.blend, money(p.lowAsk), p.lowAskTier || ""])));
-        if (h.pricesNote) out.push("", `${h.pricesNote}${h.pricesAsOf ? ` Prices as of ${h.pricesAsOf}.` : ""}${h.lineup.lowAskTotal != null ? ` Five lowest listings total $${h.lineup.lowAskTotal.toFixed(2)}.` : ""}`);
+        if (h.pricesNote) out.push("", `${h.pricesNote}${h.pricesAsOf ? ` Prices as of ${h.pricesAsOf}.` : ""}`);
         h.alternates.forEach((a, i) => out.push("", `Alternate ${i + 1} (${a.projected}, ${a.rpUsed} RP): ${a.players.map((p) => `${p.name} (${p.rp})`).join(", ")}`));
       }
       out.push("", "### Today's slate", toMarkdownTable(h.slateTable.headers, h.slateTable.rows));
@@ -329,7 +330,7 @@ export function exportMarkdown({ generatedAt, league, date, classic, pro, histor
     out.push("", `## Yesterday's Historic results (${[y.label, y.date].filter(Boolean).join(", ")})`, y.note);
     const lineupLine = (title, l) => l && out.push("", `${title}: ${l.total} FBP${l.projected != null ? ` (projected ${l.projected})` : ""}: ${l.players.map((p) => `${p.name} ${p.fbp == null ? "n/a" : p.fbp}`).join(", ")}${l.missing.length ? ` · not found: ${l.missing.join(", ")}` : ""}`);
     lineupLine("Lineup you named", y.yourLineup);
-    lineupLine("Data's top lineup going in (Common/Fandom)", y.dataTopLineup);
+    lineupLine("Data's top lineup going in (no discount)", y.dataTopLineup);
     if (!y.yourLineup) out.push("", "To total the lineup you published, add &lineup=Name1,Name2,... to this link.");
     out.push("", toMarkdownTable(y.table.headers, y.table.rows));
   }

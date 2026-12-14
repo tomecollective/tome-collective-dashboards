@@ -424,7 +424,7 @@ header to sort.
     </table></div></div>
   </div>
 
-  <p class="note" id="hx-note">Run 5: you need a Moment of a player to play him in Historic, so everyone starts Out and the optimizer only uses players you mark as owned. Load your collection above to fill in your tiers (Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%), or set each player by hand. Moment Low Ask = the lowest current listing of any Moment of that player on Top Shot, with that listing's tier in the circle (C/F, R, L, U); market data only, and the optimizer never uses it. Your choices stay in this browser only. Blend = season AVG (offset-corrected) combined with each player's Historic games, weighting AVG like 4 games and recent games more (each game counts half as much as one five games newer). Last 10 = the last ten Historic games as bars (green beat the projection, gray within his typical range, red below his floor) with their average. Pts/RP = projection per Roster Point at your price. Range = worst-to-best game as a thin line, a typical bad-to-good night (20th–80th percentile, from 5 games) as the thick bar, projection as the tick. Hover or tap any chart or ? for details. All before discounts; the CSV has the exact numbers. Budget 350 RP, exactly 5 players. Discounted RP rounds to the nearest whole number, with .5 rounding down.</p>
+  <p class="note" id="hx-note">Historic is free to play: anyone can use any player at full RP. Optimize lineup shows the no-discount lineup (everyone at full RP, ownership ignored) and, when you've set any discounts, your discounted lineup beside it. Load your collection above to fill in your collector discounts (Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%), or set each player by hand; 0% = no discount. Moment Low Ask = the lowest current listing of any Moment of that player on Top Shot, with that listing's tier in the circle (C/F, R, L, U); market data only, and the optimizer never uses it. Your choices stay in this browser only. Blend = season AVG (offset-corrected) combined with each player's Historic games, weighting AVG like 4 games and recent games more (each game counts half as much as one five games newer). Last 10 = the last ten Historic games as bars (green beat the projection, gray within his typical range, red below his floor) with their average. Pts/RP = projection per Roster Point at your price. Range = worst-to-best game as a thin line, a typical bad-to-good night (20th–80th percentile, from 5 games) as the thick bar, projection as the tick. Hover or tap any chart or ? for details. All before discounts; the CSV has the exact numbers. Budget 350 RP, exactly 5 players. Discounted RP rounds to the nearest whole number, with .5 rounding down.</p>
 </div>
 
 <div id="view-admin">
@@ -1197,11 +1197,10 @@ const HISTORIC_DATA_URL = WORKER_BASE + "/api/fastbreak/historic/optimizer";
 // looks at it.
 const HISTORIC_PRICES_URL = WORKER_BASE + "/api/fastbreak/historic/prices";
 const HX_PCTS = [0, 5, 10, 15, 20];
-// Run 5 (Dec 14, 2026): Historic needs a Moment of the player to play him, so there is no
-// full-price option any more. 0 means "Not owned" and keeps the player out of the
-// optimizer. Every player starts Out until the reader sets a tier or fills from a collection.
+// Historic is free to play (Run 5 briefly needed a Moment to play a player, then Top Shot
+// changed it back on Dec 14, 2026). 0 = no discount: the player is playable at full RP.
 const HX_DEFAULT_PCT = 0;
-const HX_TIER_NAMES = { 0: "Not owned (can't be played)", 5: "Common / Fandom", 10: "Rare", 15: "Legendary", 20: "Ultimate" };
+const HX_TIER_NAMES = { 0: "No discount", 5: "Common / Fandom", 10: "Rare", 15: "Legendary", 20: "Ultimate" };
 const HX_LS = "fbHistoricDiscounts";
 const hx = { loaded: false, data: null, players: [], byName: {}, shift: 0, slateIdx: 0, sub: "slate",
   rating: "blend", disc: {}, excluded: new Set(), result: null, prices: null,
@@ -1210,9 +1209,10 @@ try { hx.disc = JSON.parse(localStorage.getItem(HX_LS) || "{}"); } catch (e) { h
 const hxEsc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const hxF1 = (x) => (x == null ? "--" : x.toFixed(1));
 const hxPct = (p) => (HX_PCTS.includes(hx.disc[p.n]) ? hx.disc[p.n] : HX_DEFAULT_PCT);
-const hxOwned = (p) => hxPct(p) > 0;
 // Discounted RP: nearest whole number, .5 rounds down (matches beta prices).
 const hxRP = (p) => Math.ceil((p.rp * (100 - hxPct(p)) - 50) / 100);
+// Full RP, ignoring every discount (the no-discount lineup).
+const hxRP0 = (p) => Math.ceil((p.rp * 100 - 50) / 100);
 const hxVal = (p) => (hx.rating === "avg" ? p.avg : p.blend);
 const hxSum = (l, f) => l.reduce((a, p) => a + f(p), 0);
 const hxMean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
@@ -1323,14 +1323,14 @@ async function initHistoric() {
   hxRender();
 }
 
-function hxBest(pool, ban) { // exact DP: exactly `lineup` players, total RP <= budget
+function hxBest(pool, ban, rpOf = hxRP) { // exact DP: exactly `lineup` players, total RP <= budget
   const it = pool.filter((p) => !ban || !ban.has(p.n)), n = it.length;
   const C = hx.data.budget, S = hx.data.lineup, NEG = -1e9, W = C + 1;
   const dp = new Float64Array((n + 1) * (S + 1) * W).fill(NEG);
   const ix = (i, k, c) => (i * (S + 1) + k) * W + c;
   for (let c = 0; c <= C; c++) dp[ix(0, 0, c)] = 0;
   for (let i = 1; i <= n; i++) {
-    const w = hxRP(it[i - 1]), v = hxVal(it[i - 1]);
+    const w = rpOf(it[i - 1]), v = hxVal(it[i - 1]);
     for (let k = 0; k <= S; k++) for (let c = 0; c <= C; c++) {
       let b = dp[ix(i - 1, k, c)];
       if (k > 0 && c >= w) { const t = dp[ix(i - 1, k - 1, c - w)]; if (t > NEG / 2 && t + v > b) b = t + v; }
@@ -1340,7 +1340,7 @@ function hxBest(pool, ban) { // exact DP: exactly `lineup` players, total RP <= 
   if (dp[ix(n, S, C)] < NEG / 2) return null;
   let k = S, c = C; const out = [];
   for (let i = n; i >= 1; i--) {
-    const w = hxRP(it[i - 1]);
+    const w = rpOf(it[i - 1]);
     if (dp[ix(i, k, c)] !== dp[ix(i - 1, k, c)]) { out.push(it[i - 1]); k--; c -= w; }
   }
   return out.reverse();
@@ -1349,22 +1349,30 @@ function hxSlatePlayers() {
   const s = hx.data.slates[hx.slateIdx];
   return s.players.map((n) => hx.byName[n]).filter(Boolean);
 }
-function hxOptimize() {
-  const pool = hxSlatePlayers().filter((p) => !hx.excluded.has(p.n) && hxOwned(p));
-  const best = hxBest(pool);
-  if (!best) { hx.result = { best: [], alts: [] }; return; }
+// Best lineup + up to 2 alternates for one RP rule.
+function hxOptimizeWith(pool, rpOf) {
+  const best = hxBest(pool, null, rpOf);
+  if (!best) return { best: [], alts: [] };
   const seen = new Set([best.map((p) => p.n).sort().join("|")]), alts = [];
   best.forEach((p) => {
-    const l = hxBest(pool, new Set([p.n]));
+    const l = hxBest(pool, new Set([p.n]), rpOf);
     if (l) { const id = l.map((x) => x.n).sort().join("|"); if (!seen.has(id)) { seen.add(id); alts.push(l); } }
   });
   alts.sort((a, b) => hxSum(b, hxVal) - hxSum(a, hxVal));
-  hx.result = { best, alts: alts.slice(0, 2) };
+  return { best, alts: alts.slice(0, 2) };
+}
+// Two lineups: no discount (everyone at full RP, ownership ignored) and, when the
+// reader has set any discount on this slate, their discounted lineup.
+function hxOptimize() {
+  const pool = hxSlatePlayers().filter((p) => !hx.excluded.has(p.n));
+  const plain = hxOptimizeWith(pool, hxRP0);
+  const mine = pool.some((p) => hxPct(p) > 0) ? hxOptimizeWith(pool, hxRP) : null;
+  hx.result = { plain, mine };
 }
 function hxDiscButtons(p) {
   const cur = hxPct(p);
   return `<span class="dsc">` + HX_PCTS.map((v) =>
-    `<button data-hxn="${hxEsc(p.n)}" data-pct="${v}" class="${cur === v ? "on" : ""}" title="${HX_TIER_NAMES[v]}">${v ? v + "%" : "Out"}</button>`).join("") + `</span>`;
+    `<button data-hxn="${hxEsc(p.n)}" data-pct="${v}" class="${cur === v ? "on" : ""}" title="${HX_TIER_NAMES[v]}">${v}%</button>`).join("") + `</span>`;
 }
 // Column help (the ? circles). Plain words; numbers are Fast Break Points.
 const HX_HELP = {
@@ -1378,7 +1386,7 @@ const HX_HELP = {
   ask: "Lowest current listing for any Moment of this player on Top Shot, in USD, with that listing's tier in the circle: C/F = Common or Fandom, R = Rare, L = Legendary, U = Ultimate (by the Moment's set). Hover the price for the lowest listing in each tier. Market data only, refreshed about every 15 minutes; prices move, and the optimizer doesn't use them. -- means no listing was found.",
   ppr: "Projected points per Roster Point, at your discounted price (projection ÷ your RP). Higher = more points for the money; handy for filling the last spots. The optimizer already balances points and price, so a high number alone doesn't make a pick.",
   range: "Thin line = worst to best Historic game. Thick bar = a typical bad night to a typical good night (20th to 80th percentile, from 5 games). Tick = projection. Numbers = typical bad – good night. Sorts by the bad-night number (floor). Hover or tap for exact values. Before discounts.",
-  disc: "Your collector tier for this player: Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%. Out = you don't own him, so he can't be played in Run 5 and the optimizer leaves him out. Everyone starts Out. Use Fill my discounts above, or click to set by hand.",
+  disc: "Your collector tier for this player: Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%. 0% = no discount. Use Fill my discounts above, or click to set by hand.",
   skip: "Leave this player out when you click Optimize lineup.",
 };
 const hxHelp = (k) => (HX_HELP[k] ? `<span class="hx-help" tabindex="0" data-tip="${hxEsc(HX_HELP[k])}">?</span>` : "");
@@ -1446,7 +1454,7 @@ async function hxLoadPrices() {
     if (b && b.byName) { hx.prices = b; hxRender(); }
   } catch (e) { /* prices are optional; the tables work without them */ }
 }
-const hxRpCell = (p) => (hxOwned(p) ? `<span class="hx-was">${p.rp}</span>${hxRP(p)}` : `<span class="hx-was" title="Not owned">${p.rp}</span>`);
+const hxRpCell = (p) => (hxPct(p) ? `<span class="hx-was">${p.rp}</span>${hxRP(p)}` : `${p.rp}`);
 function hxHead(id, cols, st) {
   document.getElementById(id).innerHTML = "<tr>" + cols.map((c) =>
     `<th data-k="${c.k || ""}" class="${c.k && c.k === st.k ? (st.d === 1 ? "sorted-asc" : "sorted-desc") : ""}"${c.k ? "" : ' style="cursor:default"'}>${c.t}${hxHelp(c.h)}</th>`).join("") + "</tr>";
@@ -1472,31 +1480,32 @@ function hxRender() {
     const list = hxSlatePlayers().filter((p) => (p.n + " " + p.t).toLowerCase().includes(q)).sort(hxSorter(st));
     hx.shownSlate = list;
     hxHead("hx-slate-head", [{ t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "RP", k: "rp", h: "rp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Obs. avg", k: "mean", h: "mean" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "Moment Low Ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }, { t: "Skip", h: "skip" }], st);
-    const picks = hx.result ? new Set(hx.result.best.map((p) => p.n)) : new Set();
+    const shownPick = hx.result ? (hx.result.mine && hx.result.mine.best.length ? hx.result.mine : hx.result.plain) : null;
+    const picks = shownPick ? new Set(shownPick.best.map((p) => p.n)) : new Set();
     document.getElementById("hx-slate-body").innerHTML = list.map((p, i) =>
       `<tr class="${picks.has(p.n) ? "hx-pick-row" : ""}"><td>${i + 1}</td><td>${hxEsc(p.n)}</td><td>${hxEsc(p.t)}</td><td>${hxRpCell(p)}</td><td>${hxF1(p.avg)}</td><td><strong>${hxF1(p.blend)}</strong></td>${hxPPRCell(p)}<td>${hxF1(p.mean)}</td>${hxRangeCells(p)}${hxAskCell(p)}<td>${hxDiscButtons(p)}</td><td><input type="checkbox" data-hxex="${hxEsc(p.n)}"${hx.excluded.has(p.n) ? " checked" : ""}></td></tr>`).join("");
     const r = document.getElementById("hx-result");
-    if (hx.result && hx.result.best.length) {
-      const L = [...hx.result.best].sort((a, b) => hxVal(b) - hxVal(a));
-      const line = (l) => l.map((p) => `${hxEsc(p.n)} (${hxRP(p)})`).join(", ");
-      r.innerHTML = `<div class="hx-result"><strong>Optimal lineup</strong> <span class="toggle-note">by ${hx.rating === "avg" ? "site AVG" : "blend"}, with your discounts</span>
-        <div class="objective-row" style="margin:10px 0 4px"><div class="objective-tile"><div class="val">${hxF1(hxSum(L, hxVal))}</div><div class="lbl">Projected score</div></div><div class="objective-tile"><div class="val">${hxSum(L, hxRP)} / ${D.budget}</div><div class="lbl">RP used</div></div><div class="objective-tile"><div class="val">${D.budget - hxSum(L, hxRP)}</div><div class="lbl">RP left</div></div></div>
-        <div>${L.map((p) => `<span class="hx-pick">${hxEsc(p.n)} · ${hxRP(p)} RP${hxPct(p) ? " (−" + hxPct(p) + "%)" : ""} · ${hxF1(hxVal(p))}${hxAsk(p) != null ? " · low ask $" + hxAsk(p).toFixed(2) + " " + hxTierBadge(hxAskTier(p)) : ""}</span>`).join("")}</div>
-        ${hx.prices && L.every((p) => hxAsk(p) != null) ? `<div class="toggle-note" style="margin-top:6px">Lowest listings for these five total $${hxSum(L, hxAsk).toFixed(2)} (Top Shot listing prices as of ${hxEsc(hxPricesAsOf())}; market data only).</div>` : ""}
-        ${hx.result.alts.map((l, i) => `<div class="hx-alt"><strong>Alternate ${i + 1}</strong> (${hxF1(hxSum(l, hxVal))}, ${hxSum(l, hxRP)} RP): ${line(l)}</div>`).join("")}</div>`;
-    } else {
-      // Everyone starts Out (Run 5), so a new reader sees no lineup until they mark players.
-      const owned = hxSlatePlayers().filter((p) => !hx.excluded.has(p.n) && hxOwned(p)).length;
-      r.innerHTML = `<div class="toggle-note" style="margin-top:6px">${owned < 5
-        ? `Everyone starts Out, so there's no lineup yet. Use Fill my discounts above or set a tier for at least 5 players you own (${owned} marked on this slate).`
-        : "No lineup of 5 fits the 350 RP budget with the players you've marked."}</div>`;
-    }
+    if (hx.result) {
+      // One card per lineup: no discount (full RP for everyone) and, if set, yours.
+      const card = (res, title, note, rpOf) => {
+        if (!res || !res.best.length) return `<div class="hx-result"><strong>${title}</strong> <span class="toggle-note">No lineup of ${D.lineup} fits the ${D.budget} RP budget.</span></div>`;
+        const L = [...res.best].sort((a, b) => hxVal(b) - hxVal(a));
+        const line = (l) => l.map((p) => `${hxEsc(p.n)} (${rpOf(p)})`).join(", ");
+        const disc = rpOf === hxRP;
+        return `<div class="hx-result"><strong>${title}</strong> <span class="toggle-note">by ${hx.rating === "avg" ? "site AVG" : "blend"}, ${note}</span>
+        <div class="objective-row" style="margin:10px 0 4px"><div class="objective-tile"><div class="val">${hxF1(hxSum(L, hxVal))}</div><div class="lbl">Projected score</div></div><div class="objective-tile"><div class="val">${hxSum(L, rpOf)} / ${D.budget}</div><div class="lbl">RP used</div></div><div class="objective-tile"><div class="val">${D.budget - hxSum(L, rpOf)}</div><div class="lbl">RP left</div></div></div>
+        <div>${L.map((p) => `<span class="hx-pick">${hxEsc(p.n)} · ${rpOf(p)} RP${disc && hxPct(p) ? " (−" + hxPct(p) + "%)" : ""} · ${hxF1(hxVal(p))}</span>`).join("")}</div>
+        ${res.alts.map((l, i) => `<div class="hx-alt"><strong>Alternate ${i + 1}</strong> (${hxF1(hxSum(l, hxVal))}, ${hxSum(l, rpOf)} RP): ${line(l)}</div>`).join("")}</div>`;
+      };
+      r.innerHTML = card(hx.result.plain, "No-discount lineup", "everyone at full RP", hxRP0)
+        + (hx.result.mine ? card(hx.result.mine, "Your discounted lineup", "with your discounts (highlighted below)", hxRP) : "");
+    } else r.innerHTML = "";
   } else {
     const q = document.getElementById("hx-psearch").value.toLowerCase(), tf = document.getElementById("hx-team").value;
     const st = hx.sort.players;
     const list = hx.players.filter((p) => (!tf || p.t === tf) && (p.n + " " + p.t).toLowerCase().includes(q)).sort(hxSorter(st));
     hx.shown = list;
-    document.getElementById("hx-pmeta").textContent = `${list.length} players · ${hx.players.filter((p) => !hxOwned(p)).length} marked Out`;
+    document.getElementById("hx-pmeta").textContent = `${list.length} players · ${Object.values(hx.disc).filter((v) => v > 0).length} discounted`;
     hxHead("hx-players-head", [{ t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "Base RP", k: "rp", h: "baserp" }, { t: "Your RP", h: "yourrp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "Moment Low Ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }], st);
     document.getElementById("hx-players-body").innerHTML = list.map((p, i) =>
       `<tr><td>${i + 1}</td><td>${hxEsc(p.n)}</td><td>${hxEsc(p.t)}</td><td>${p.rp}</td><td>${hxRP(p)}</td><td>${hxF1(p.avg)}</td><td>${hxF1(p.blend)}</td>${hxPPRCell(p)}${hxRangeCells(p)}${hxAskCell(p)}<td>${hxDiscButtons(p)}</td></tr>`).join("");
@@ -1587,9 +1596,8 @@ function hxDiscFromCollection(body, players) {
     best.set(k, Math.max(best.get(k) || 0, pct));
   }
   const disc = {};
-  // Run 5: a player with no Moment in the collection can't be played, so he is set to 0 (Out).
-  for (const p of players) disc[p.n] = best.get(hxNorm(p.n)) || 0;
-  return { disc, matched: Object.values(disc).filter((v) => v > 0).length };
+  for (const p of players) { const pct = best.get(hxNorm(p.n)); if (pct) disc[p.n] = pct; }
+  return { disc, matched: Object.keys(disc).length };
 }
 // The address is public, so besides localStorage it is also kept in a first-party
 // cookie (1 year). Some browsers (Safari, in-app browsers, privacy modes) clear
@@ -1641,7 +1649,7 @@ async function hxCollLoad(opts) {
     hxSaveAddr(v);
     document.getElementById("hx-coll-forget").style.display = "";
     const at = new Date(body.updatedAt || Date.now()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    let msg = `Read ${Number(body.count || 0).toLocaleString()} Moments at ${at}. You own ${matched} of the ${hx.players.length} Historic players; the rest are marked Out and left out of the optimizer.`;
+    let msg = `Read ${Number(body.count || 0).toLocaleString()} Moments at ${at}. Discounts set for ${matched} of ${hx.players.length} Historic players.`;
     if (body.pendingPlays) msg += ` ${body.pendingPlays} Moments are still being indexed; load again in a minute.`;
     if (body.truncated) msg += ` Read the first ${Number(body.count).toLocaleString()} of ${Number(body.totalOwned).toLocaleString()} Moments.`;
     hxCollStatus(msg);
