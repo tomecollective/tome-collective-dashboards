@@ -183,8 +183,8 @@ the box-score automation and the morning price script update. No BALLDONTLIE cal
 |---|---|
 | `/api/fastbreak/export/today` (`.md`, default, or `.json`) | Every table for one date in one response: Classic, Pro, and (NBA) the Historic top projected lineup + alternates and today's slate. Built for the article-drafting chat. |
 | `/api/fastbreak/export/classic.csv` · `pro.csv` | The day table, page columns, Ovr Rank order, OUT last; Pro hides players with no Moment in tonight's sets when the set list is verified. |
-| `/api/fastbreak/export/historic-slate.csv` · `historic-players.csv` | Historic tables at **Common/Fandom (5% off every player)**: Run 5 needs a Moment to play a player, so there is no full price any more. |
-| `/api/fastbreak/export/historic-lineup.csv` | The Common/Fandom optimal lineup (by blend) and up to two alternates, as on the page. |
+| `/api/fastbreak/export/historic-slate.csv` · `historic-players.csv` | Historic tables at **no collector discount** (full RP; Historic is free to play). |
+| `/api/fastbreak/export/historic-lineup.csv` | The no-discount optimal lineup (by blend) and up to two alternates, as on the page. |
 | `/api/fastbreak/historic/prices` (subscriber key) | Lowest current listing of any Moment per Historic player, with that listing's tier (C/F, R, L, U by set tier) and the lowest per tier, from the tome-topshot index (`/api/topshot/moment-lowask`, internal token), cached 15 minutes. `byName[name] = {ask, tier, byTier}`. The page shows it as **Moment Low Ask** with a tier circle; the Historic exports add **Moment Low Ask ($)** and **Low Ask Tier** as the last columns, with the time it was read. It is market data only: nothing picks, filters or caps players by price. |
 | `/api/fastbreak/export/historic-results.csv` | Yesterday's Historic results: every player's Fast Break score and line from the slate before the selected one, the lineup the data had on top going in, and `lineup=Name1,Name2,...` totalled. |
 
@@ -194,7 +194,7 @@ dashboard default, and the Markdown says so.
 
 **Yesterday's results.** When the box-score automation loads a day it also writes
 `fastbreak:historic:results:<YYYY-MM-DD>` (the day's ET date): every box-score player's line and
-Fast Break score, and the Common/Fandom top lineup from the data as it stood before the games. The
+Fast Break score, and the no-discount top lineup from the data as it stood before the games. The
 exports read it for the slate before the one shown. A day loaded by hand has no record, so the
 export falls back to each slate player's most recent game and labels it. Scores use the 1.5
 turnover estimate (Top Shot's box score has no turnovers), so they can differ a little from

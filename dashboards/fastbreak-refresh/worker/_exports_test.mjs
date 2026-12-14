@@ -47,17 +47,17 @@ const between = (a, b) => {
 const pageSrc = [
   between("const hxPct = ", "function hxSaveDisc"),
   between("function hxPrepare(D) {", "let hxDataPromise"),
-  between("function hxBest(pool, ban) {", "function hxDiscButtons"),
+  between("function hxBest(pool, ban, rpOf = hxRP) {", "function hxDiscButtons"),
   between("const hxPPR = ", "const hxPPRCell"),
 ].join("\n");
-// The page starts every player Out (0); the public Common/Fandom lineup is the page's
-// optimizer with every player marked Common/Fandom (5%), so tests inject the default.
-assert.match(html, /const HX_DEFAULT_PCT = 0;/, "page starts everyone Out");
+// Historic is free to play: the page starts every player at 0% (no discount, full RP),
+// and its no-discount lineup ignores any discounts the reader set.
+assert.match(html, /const HX_DEFAULT_PCT = 0;/, "page starts everyone at no discount");
 const page = new Function("hx", "HX_PCTS", "HX_DEFAULT_PCT", `${pageSrc}; return { hxPrepare, hxBest, hxOptimize, hxRP, hxPPR, hxSum, hxVal };`);
 
-function pageRun(dataset, slateIdx, defaultPct = 5) {
+function pageRun(dataset, slateIdx, defaultPct = 0, disc = {}) {
   const D = JSON.parse(JSON.stringify(dataset));
-  const hx = { data: null, players: [], byName: {}, slateIdx, rating: "blend", disc: {}, excluded: new Set(), result: null };
+  const hx = { data: null, players: [], byName: {}, slateIdx, rating: "blend", disc, excluded: new Set(), result: null };
   const P = page(hx, [0, 5, 10, 15, 20], defaultPct);
   hx.data = P.hxPrepare(D);
   hx.players = hx.data.players;
@@ -68,10 +68,27 @@ function pageRun(dataset, slateIdx, defaultPct = 5) {
   return { hx, P };
 }
 
-// 0) A new reader (no tiers set, everyone Out) gets no lineup.
+// 0) A new reader (no discounts set) gets the no-discount lineup and no second lineup.
 {
-  const { hx } = pageRun(DATA, 1, 0);
-  assert.deepEqual(hx.result.best, []);
+  const { hx } = pageRun(DATA, 1);
+  assert.equal(hx.result.plain.best.length, 5);
+  assert.equal(hx.result.mine, null);
+}
+
+// 0b) With discounts set, the no-discount lineup ignores them (full RP, everyone in the
+// pool, owned or not) and the discounted lineup uses them (.5 rounds down).
+{
+  const base = pageRun(DATA, 1);
+  const disc = Object.fromEntries(slateB.slice(0, 6).map((n, i) => [n, [5, 10, 15, 20, 5, 10][i]]));
+  const { hx, P } = pageRun(DATA, 1, 0, disc);
+  const names = (l) => l.map((p) => p.n).sort();
+  assert.deepEqual(names(hx.result.plain.best), names(base.hx.result.plain.best), "no-discount lineup ignores discounts");
+  assert.ok(hx.result.mine && hx.result.mine.best.length === 5);
+  assert.ok(P.hxSum(hx.result.mine.best, P.hxRP) <= 350);
+  assert.ok(P.hxSum(hx.result.mine.best, P.hxVal) >= P.hxSum(hx.result.plain.best, P.hxVal) - 1e-9, "discounts never make the best lineup worse");
+  for (const [rp, pct, want] of [[81, 5, 77], [82, 5, 78], [90, 10, 81], [50, 5, 47]]) {
+    const q = { n: "x", rp }; hx.disc.x = pct; assert.equal(P.hxRP(q), want, `rp ${rp} at ${pct}%`);
+  }
 }
 
 // 1) Blend / range numbers match the page exactly.
@@ -85,17 +102,16 @@ function pageRun(dataset, slateIdx, defaultPct = 5) {
   assert.equal(mine.shift, hx.data.shift);
 }
 
-// 2) Common/Fandom lineup and alternates match the page's optimizer (page default = 5%).
+// 2) No-discount lineup and alternates match the page's optimizer.
 for (const idx of [0, 1]) {
   const { hx, P } = pageRun(DATA, idx);
   const out = X.historicExport(DATA, { slateIndex: idx });
   const names = (l) => l.map((p) => p.n).sort();
-  assert.deepEqual(out.lineup.players.map((p) => p.name).sort(), names(hx.result.best), `slate ${idx} best`);
-  assert.equal(out.alternates.length, hx.result.alts.length);
-  out.alternates.forEach((a, i) => assert.deepEqual(a.players.map((p) => p.name).sort(), names(hx.result.alts[i])));
-  assert.equal(out.lineup.rpUsed, P.hxSum(hx.result.best, P.hxRP));
-  // Slate table Pts/RP and RP match the page at Common/Fandom.
-    // (and Your RP is 5% off: 81 -> 77, 82 -> 78, .5 rounds down)
+  assert.deepEqual(out.lineup.players.map((p) => p.name).sort(), names(hx.result.plain.best), `slate ${idx} best`);
+  assert.equal(out.alternates.length, hx.result.plain.alts.length);
+  out.alternates.forEach((a, i) => assert.deepEqual(a.players.map((p) => p.name).sort(), names(hx.result.plain.alts[i])));
+  assert.equal(out.lineup.rpUsed, P.hxSum(hx.result.plain.best, P.hxRP));
+  // Slate table Pts/RP and RP match the page at no discount.
   for (const r of out.slateTable.rows) {
     const q = hx.byName[r[0]];
     assert.equal(r[3], P.hxRP(q));
@@ -103,7 +119,7 @@ for (const idx of [0, 1]) {
   }
 }
 
-// 3) Brute force: the lineup is the best 5 under 350 RP at Common/Fandom prices.
+// 3) Brute force: the lineup is the best 5 under 350 RP at full RP.
 {
   const D = X.prepareHistoric(DATA);
   const pool = DATA.slates[1].players.map((n) => D.players.find((p) => p.n === n));
@@ -117,8 +133,9 @@ for (const idx of [0, 1]) {
   assert.ok(Math.abs(got - best) < 1e-9, `brute force ${best} vs ${got}`);
 }
 
-// 3b) Common/Fandom rounding: .5 rounds down.
-for (const [base, want] of [[81, 77], [82, 78], [70, 66], [50, 47], [90, 85], [99, 94]]) assert.equal(X.rpOf({ rp: base }), want, `rp ${base}`);
+// 3b) No discount: Your RP is the base RP.
+assert.equal(X.HISTORIC_BASE_DISCOUNT, 0);
+for (const base of [81, 82, 70, 50, 90, 99]) assert.equal(X.rpOf({ rp: base }), base, `rp ${base}`);
 
 // 4) Default slate follows the page's day picker.
 assert.equal(X.defaultSlateIndex(DATA.slates, "2026-11-18"), 1);
@@ -277,7 +294,7 @@ import * as A from "./historic-auto.js";
   assert.equal(csv.split("\n")[0], "Player,Team,FBP,PTS,REB,AST,STL,BLK,3PM");
   const md = await (await call("/api/fastbreak/export/today.md?key=export-key&league=NBA&date=2026-11-18")).text();
   assert.match(md, /## Yesterday's Historic results \(Day 2, 2026-11-17\)/);
-  assert.match(md, /Data's top lineup going in \(Common\/Fandom\): [\d.]+ FBP \(projected [\d.]+\)/);
+  assert.match(md, /Data's top lineup going in \(no discount\): [\d.]+ FBP \(projected [\d.]+\)/);
   assert.match(md, /add &lineup=/);
   assert.doesNotMatch(md, /\b(bet|odds|wager|buy|sell)\b/i);
 }

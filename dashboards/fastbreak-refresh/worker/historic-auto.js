@@ -27,7 +27,7 @@ export const HISTORIC_PAGE = "https://nbatopshot.com/fastbreak?league=simulation
 export const DELAY_AFTER_LAST_TIP_MS = 15 * 60 * 1000;
 // One record per Historic day (ET date of the contest lock), written when its box
 // scores load: every player's line and Fast Break score that night, plus the
-// lineup the data had on top before the games (Common/Fandom, 5% off every player).
+// lineup the data had on top before the games (no collector discount).
 export const HISTORIC_RESULTS_PREFIX = "fastbreak:historic:results:";
 const MAX_BROWSER_ATTEMPTS = 4; // per contest; keeps a bad night well inside Browser Run's free 10 min/day
 const MAX_AGE_AFTER_LOCK_MS = 36 * 3600 * 1000; // never chase a contest older than this
