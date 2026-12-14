@@ -25,6 +25,25 @@ list has no tier there. The set list and editions routes apply them at read time
 (`tierVerified` says which), and fall back to the old guess (name pattern or modal
 mint count) only for display of sets not on the list, such as WNBA sets.
 
+## How prices stay current
+
+Every 5 minutes the worker reads Top Shot listing and sale events from the Flow chain
+and updates each edition's low ask. Since Dec 14 2026:
+
+- It reads up to 1,000 blocks a run (4 x 250), so it catches up after falling behind.
+- It applies at most 400 events a run and stops only at the end of a block. The
+  checkpoint is the last block it fully applied, so no listing or sale is skipped.
+  (Before, events past the 400th in a range were dropped while the checkpoint moved
+  on. That left sold listings showing as the low ask.)
+- Listings and sales are applied in chain order, so a sale followed by a relist of
+  the same Moment keeps the relist.
+- "Prices as of" (`asOf` on the Fast Break low-ask routes) is the time of the last
+  block read, stored as `checkpoint:time`. `/health` shows `checkpointTime` and
+  `lagBlocks` (how far behind the chain head the index is).
+
+Coverage limit: an edition shows a price only if its listing was seen since indexing
+began. Listings made earlier, and still up, aren't known.
+
 ## My Collection (wallet lookup)
 Text field for a Flow wallet address, "Look Up Value" button, computes a total using 30-day
 average sale price. **Demo only today** — no real address-to-holdings mapping exists yet, so it

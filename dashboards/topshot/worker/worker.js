@@ -16,6 +16,9 @@ var STOREFRONT_TYPE = "A.4eb8a10cb9f87357.NFTStorefrontV2";
 var NFT_TYPE_MATCH = "TopShot";
 var MAX_BLOCK_RANGE = 250;
 var MAX_EVENTS_PER_RUN = 400;
+// Up to 4 x 250 blocks per run, so the index catches up when it falls behind
+// instead of drifting further back every 5 minutes.
+var MAX_CHUNKS_PER_RUN = 4;
 var SALES_HISTORY_CAP = 20;
 var FREE_TEASER_LIMIT = 10;
 var EDITIONS_SNAPSHOT_KEY = "editions:snapshot";
@@ -104,10 +107,10 @@ async function flowScript(script, args) {
   }
   return JSON.parse(base64ToUtf8(parsed));
 }
-async function latestSealedHeight() {
+async function latestSealed() {
   const res = await fetch(`${FLOW_REST}/blocks?height=sealed`);
   const blocks = await res.json();
-  return parseInt(blocks[0].header.height, 10);
+  return { height: parseInt(blocks[0].header.height, 10), timestamp: blocks[0].header.timestamp || null };
 }
 async function getEvents(eventType, startHeight, endHeight) {
   const res = await fetch(
@@ -121,7 +124,13 @@ async function getEvents(eventType, startHeight, endHeight) {
       const payload = JSON.parse(atob(ev.payload));
       const fields = {};
       for (const f of payload.value.fields) fields[f.name] = f.value;
-      events.push({ blockHeight: block.block_height, blockTimestamp: block.block_timestamp, fields });
+      events.push({
+        blockHeight: parseInt(block.block_height, 10),
+        blockTimestamp: block.block_timestamp,
+        txIndex: parseInt(ev.transaction_index ?? 0, 10) || 0,
+        eventIndex: parseInt(ev.event_index ?? 0, 10) || 0,
+        fields
+      });
     }
   }
   return events;
@@ -324,18 +333,44 @@ async function saveEdition(kv, edition) {
   edition.tomeScore = dealScore != null || bumps > 0 ? Math.round((dealScore || 0) + bumps) : null;
   await kv.put(editionKey(edition.setID, edition.playID), JSON.stringify(edition));
 }
+// Listings and sales, in the order they happened on chain. A sale followed by the
+// buyer relisting in the same range must leave the new listing in place, so the two
+// event types are merged and sorted rather than applied one type after the other.
+export function orderEvents(available, completed) {
+  const all = [
+    ...available.map((ev) => ({ ...ev, kind: "available" })),
+    ...completed.map((ev) => ({ ...ev, kind: "completed" }))
+  ];
+  return all.sort((a, b) => a.blockHeight - b.blockHeight || (a.txIndex || 0) - (b.txIndex || 0) || (a.eventIndex || 0) - (b.eventIndex || 0));
+}
+// Applies ordered events within a budget, and only ever stops at the end of a
+// block, so the checkpoint never skips events that weren't applied. Returns the
+// last block whose events were all applied (null if none were), and whether the
+// budget ran out before the list did. apply(ev) returns true if it counted.
+export async function applyEventsWithinBudget(events, budget, apply) {
+  let processed = 0;
+  let lastFullBlock = null;
+  let lastTimestamp = null;
+  for (let i = 0; i < events.length; i++) {
+    const ev = events[i];
+    if (processed >= budget && ev.blockHeight !== events[i - 1]?.blockHeight) {
+      return { processed, lastFullBlock, lastTimestamp, stoppedEarly: true };
+    }
+    if (await apply(ev)) processed++;
+    if (events[i + 1]?.blockHeight !== ev.blockHeight) {
+      lastFullBlock = ev.blockHeight;
+      lastTimestamp = ev.blockTimestamp;
+    }
+  }
+  return { processed, lastFullBlock, lastTimestamp, stoppedEarly: false };
+}
 async function runIndexPass(env) {
   const kv = env.TOPSHOT_KV;
-  const latest = await latestSealedHeight();
+  const sealed = await latestSealed();
+  const latest = sealed.height;
   const checkpointRaw = await kv.get("checkpoint:events");
-  let start = checkpointRaw ? parseInt(checkpointRaw, 10) + 1 : latest - 50;
-  if (start > latest) return { skipped: true, reason: "no new blocks", touched: [] };
-  let end = Math.min(start + MAX_BLOCK_RANGE - 1, latest);
-  const [available, completed] = await Promise.all([
-    getEvents(`${STOREFRONT_TYPE}.ListingAvailable`, start, end),
-    getEvents(`${STOREFRONT_TYPE}.ListingCompleted`, start, end)
-  ]);
-  let processed = 0;
+  const firstStart = checkpointRaw ? parseInt(checkpointRaw, 10) + 1 : latest - 50;
+  if (firstStart > latest) return { skipped: true, reason: "no new blocks", touched: [] };
   const identityCache = {};
   const editionCache = {};
   async function getIdentity(nftID, ownerAddress) {
@@ -345,6 +380,7 @@ async function runIndexPass(env) {
       identityCache[nftID] = JSON.parse(kvHit);
       return identityCache[nftID];
     }
+    if (!ownerAddress) return null;
     const resolved = await resolveMomentIdentity(ownerAddress, nftID);
     if (resolved) {
       await kv.put(`moment:${nftID}`, JSON.stringify(resolved));
@@ -357,40 +393,65 @@ async function runIndexPass(env) {
     if (!editionCache[key]) editionCache[key] = await loadEdition(kv, setID, playID, imageURL);
     return editionCache[key];
   }
-  for (const ev of available) {
-    if (processed >= MAX_EVENTS_PER_RUN) break;
-    if (!isTopShotEvent(ev.fields)) continue;
+  async function apply(ev) {
+    if (!isTopShotEvent(ev.fields)) return false;
     const nftID = fieldStr(ev.fields, "nftID");
-    const sellerAddress = fieldStr(ev.fields, "storefrontAddress");
-    const price = parseFloat(fieldStr(ev.fields, "salePrice"));
-    if (!nftID || price == null || isNaN(price)) continue;
-    const identity = await getIdentity(nftID, sellerAddress);
-    if (!identity) continue;
-    const edition = await getEditionCached(identity.setID, identity.playID, identity.imageURL);
-    edition.activeListings[nftID] = { price, sellerAddress, blockTimestamp: ev.blockTimestamp, serial: identity.serialNumber };
-    processed++;
-  }
-  for (const ev of completed) {
-    if (processed >= MAX_EVENTS_PER_RUN) break;
-    if (!isTopShotEvent(ev.fields)) continue;
-    const purchasedField = ev.fields.purchased;
-    const purchased = purchasedField?.value === true || purchasedField?.value === "true";
-    const nftID = fieldStr(ev.fields, "nftID");
-    if (!nftID) continue;
-    const kvHit = await kv.get(`moment:${nftID}`);
-    const identity = kvHit ? JSON.parse(kvHit) : identityCache[nftID];
-    if (!identity) continue;
+    if (!nftID) return false;
+    if (ev.kind === "available") {
+      const sellerAddress = fieldStr(ev.fields, "storefrontAddress");
+      const price = parseFloat(fieldStr(ev.fields, "salePrice"));
+      if (isNaN(price)) return false;
+      const identity = await getIdentity(nftID, sellerAddress);
+      if (!identity) return false;
+      const edition = await getEditionCached(identity.setID, identity.playID, identity.imageURL);
+      edition.activeListings[nftID] = { price, sellerAddress, blockTimestamp: ev.blockTimestamp, serial: identity.serialNumber };
+      return true;
+    }
+    const identity = await getIdentity(nftID, null);
+    if (!identity) return false;
     const edition = await getEditionCached(identity.setID, identity.playID);
     delete edition.activeListings[nftID];
+    const purchasedField = ev.fields.purchased;
+    const purchased = purchasedField?.value === true || purchasedField?.value === "true";
     if (purchased) {
       const price = parseFloat(fieldStr(ev.fields, "salePrice"));
-      if (price != null && !isNaN(price)) {
+      if (!isNaN(price)) {
         edition.salesHistory.push({ price, date: ev.blockTimestamp, nftID, serial: identity.serialNumber });
         edition.lastSale = price;
         edition.lastSaleDate = ev.blockTimestamp;
       }
     }
-    processed++;
+    return true;
+  }
+  let done = firstStart - 1;
+  let doneTime = null;
+  let processed = 0;
+  let chunks = 0;
+  let eventsAvailable = 0;
+  let eventsCompleted = 0;
+  let stoppedEarly = false;
+  while (done < latest && chunks < MAX_CHUNKS_PER_RUN && processed < MAX_EVENTS_PER_RUN) {
+    const start = done + 1;
+    const end = Math.min(start + MAX_BLOCK_RANGE - 1, latest);
+    const [available, completed] = await Promise.all([
+      getEvents(`${STOREFRONT_TYPE}.ListingAvailable`, start, end),
+      getEvents(`${STOREFRONT_TYPE}.ListingCompleted`, start, end)
+    ]);
+    chunks++;
+    eventsAvailable += available.length;
+    eventsCompleted += completed.length;
+    const r = await applyEventsWithinBudget(orderEvents(available, completed), MAX_EVENTS_PER_RUN - processed, apply);
+    processed += r.processed;
+    if (r.stoppedEarly) {
+      stoppedEarly = true;
+      if (r.lastFullBlock != null) {
+        done = r.lastFullBlock;
+        doneTime = r.lastTimestamp;
+      }
+      break;
+    }
+    done = end;
+    doneTime = end === latest ? sealed.timestamp : r.lastTimestamp || doneTime;
   }
   const inventoryRaw = await kv.get("sets:inventory");
   const inventory = inventoryRaw ? JSON.parse(inventoryRaw) : {};
@@ -402,13 +463,20 @@ async function runIndexPass(env) {
     e.isRookieDebut = isRookieDebutSet(e.setName);
   }
   await Promise.all(Object.values(editionCache).map((e) => saveEdition(kv, e)));
-  await kv.put("checkpoint:events", String(end));
+  if (done >= firstStart) {
+    await kv.put("checkpoint:events", String(done));
+    // When the index has read the chain up to: what "prices as of" means.
+    if (doneTime) await kv.put("checkpoint:time", doneTime);
+  }
   return {
-    fromHeight: start,
-    toHeight: end,
+    fromHeight: firstStart,
+    toHeight: done,
     latest,
-    eventsAvailable: available.length,
-    eventsCompleted: completed.length,
+    lagBlocks: latest - done,
+    chunks,
+    stoppedEarly,
+    eventsAvailable,
+    eventsCompleted,
     processed,
     editionsTouched: Object.keys(editionCache).length,
     touched: Object.values(editionCache)
@@ -879,17 +947,27 @@ async function handleCfLowAsk(request, env, url) {
   const snapshotRaw = await env.TOPSHOT_KV.get(EDITIONS_SNAPSHOT_KEY);
   const snapshot = snapshotRaw ? JSON.parse(snapshotRaw) : null;
   const pick = url.pathname.endsWith("/moment-lowask") ? momentLowAsks : commonFandomLowAsks;
-  return Response.json({ asOf: snapshot?.builtAt || null, players: pick(snapshot, names) });
+  // asOf is how far the index has read the chain, not when the snapshot was last
+  // written, so a lagging index shows an honest (older) "prices as of" time.
+  const readThrough = await env.TOPSHOT_KV.get("checkpoint:time");
+  return Response.json({ asOf: readThrough || snapshot?.builtAt || null, players: pick(snapshot, names) });
 }
 async function handleRequest(request, env) {
   const url = new URL(request.url);
   if (url.pathname === "/health") {
     const checkpoint = await env.TOPSHOT_KV.get("checkpoint:events");
+    const checkpointTime = await env.TOPSHOT_KV.get("checkpoint:time");
     const snapshotRaw = await env.TOPSHOT_KV.get(EDITIONS_SNAPSHOT_KEY);
     const snapshot = snapshotRaw ? JSON.parse(snapshotRaw) : null;
+    let lagBlocks = null;
+    try {
+      lagBlocks = (await latestSealed()).height - parseInt(checkpoint, 10);
+    } catch {}
     return Response.json({
       ok: true,
       checkpoint,
+      checkpointTime,
+      lagBlocks,
       snapshotEditions: snapshot?.editions?.length ?? null,
       snapshotBuiltAt: snapshot?.builtAt ?? null
     });
