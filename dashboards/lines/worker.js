@@ -201,15 +201,21 @@ function sbrGame(m) {
     home_team: { abbreviation: h, full_name: m.home }, visitor_team: { abbreviation: v, full_name: m.away },
     home_team_score: m.final ? m.home_score : null, visitor_team_score: m.final ? m.away_score : null };
 }
+// A week runs Tuesday through Monday. It can only be complete once its Monday night game is over, so a record read before
+// the following Tuesday noon UTC is never trusted as final, however settled its games looked. (Dec 10, 2026: the Week 14
+// page read on Thursday night held only the Vikings-Patriots game; that one final game marked the week complete and the
+// Sunday results never reached the ratings.)
+function nflWeekEnd(week) { return new Date(NFL_WEEK1_TUESDAY + "T12:00:00Z").getTime() + week * 7 * 864e5; }
+function nflWeekComplete(rec, week) { return !!(rec?.all_final && new Date(rec.fetched_at).getTime() >= nflWeekEnd(week)); }
 async function nflWeekRecord(env, week) {
   const key = `nflweek:${week}`;
   const cached = await env.LINES_KV.get(key, "json");
-  if (cached && (cached.all_final || Date.now() - new Date(cached.fetched_at).getTime() < 10 * 60e3)) return { rec: cached, fetched: false };
+  if (cached && (nflWeekComplete(cached, week) || Date.now() - new Date(cached.fetched_at).getTime() < 10 * 60e3)) return { rec: cached, fetched: false };
   // any date inside the week selects the week page
   const anyDate = new Date(new Date(NFL_WEEK1_TUESDAY + "T00:00:00Z").getTime() + ((week - 1) * 7 + 2) * 864e5).toISOString().slice(0, 10);
   const [spreads, totals] = await Promise.all([sbrRows("nfl", anyDate, "spreads", true), sbrRows("nfl", anyDate, "totals", true)]);
   const games = marketGames(spreads, totals).filter((g) => g.start);
-  const rec = { week, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
+  const rec = { week, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled) && Date.now() >= nflWeekEnd(week), games };
   await env.LINES_KV.put(key, JSON.stringify(rec));
   // keep the per-day market records (trends, grading) in step, without overwriting a day that is already all final
   const byDay = {};
@@ -228,7 +234,7 @@ async function nflSeasonFinals(env, asofDate) {
   const out = [], noScore = []; let fetches = 0, missing = 0;
   for (let w = 1; w <= last; w++) {
     const cached = await env.LINES_KV.get(`nflweek:${w}`, "json");
-    if (!cached?.all_final && fetches >= NFL_WEEK_FETCHES) { missing++; continue; }
+    if (!nflWeekComplete(cached, w) && fetches >= NFL_WEEK_FETCHES) { missing++; continue; }
     const { rec, fetched } = await nflWeekRecord(env, w);
     if (fetched) fetches++;
     for (const m of rec.games) {
