@@ -159,13 +159,20 @@ export function optimizeSlate(D, slatePlayers) {
   return { best, alts: alts.slice(0, 2) };
 }
 
-// Lowest current Common/Fandom listing (USD) for a player, from the Top Shot index
-// (prices = { asOf, players: { normalizedName: { lowAsk } } }). Plain market data:
-// nothing here filters or picks players by price.
-export const HISTORIC_PRICE_HEADER = "C/F Low Ask ($)";
+// Lowest current listing (USD) of any of a player's Moments, and that listing's
+// tier (C/F, R, L, U), from the Top Shot index (prices = { asOf, players:
+// { normalizedName: { lowAsk, tier } } }). Plain market data: nothing here filters
+// or picks players by price.
+export const HISTORIC_PRICE_HEADER = "Moment Low Ask ($)";
+export const HISTORIC_TIER_HEADER = "Low Ask Tier";
+const priceOf = (prices, p) => (prices && prices.players ? prices.players[normalizeName(p.n)] : null) || null;
 const lowAskOf = (prices, p) => {
-  const x = prices && prices.players ? prices.players[normalizeName(p.n)] : null;
+  const x = priceOf(prices, p);
   return x && typeof x.lowAsk === "number" ? x.lowAsk : null;
+};
+const tierOf = (prices, p) => {
+  const x = priceOf(prices, p);
+  return x && x.tier ? x.tier : "";
 };
 const money = (x) => (x == null ? "" : x.toFixed(2));
 
@@ -176,9 +183,9 @@ const lineupOut = (l, budget, prices) => {
     projected: Number(f1(sum(sorted, (p) => p.blend))),
     rpUsed: sum(sorted, rpOf),
     rpLeft: budget - sum(sorted, rpOf),
-    // Total of the five lowest Common/Fandom listings; null when any player has no price.
-    cfLowAskTotal: prices && asks.every((a) => a != null) ? Number(asks.reduce((a, b) => a + b, 0).toFixed(2)) : null,
-    players: sorted.map((p, i) => ({ name: p.n, team: p.t, rp: rpOf(p), blend: Number(f1(p.blend)), cfLowAsk: asks[i] })),
+    // Total of the five players' lowest listings; null when any player has no price.
+    lowAskTotal: prices && asks.every((a) => a != null) ? Number(asks.reduce((a, b) => a + b, 0).toFixed(2)) : null,
+    players: sorted.map((p, i) => ({ name: p.n, team: p.t, rp: rpOf(p), blend: Number(f1(p.blend)), lowAsk: asks[i], lowAskTier: tierOf(prices, p) || null })),
   };
 };
 
@@ -202,8 +209,8 @@ export function historicExport(dataset, { todayET, slateIndex, date, prices } = 
   // Today's slate table: page default sort (projection, high to low).
   const slateList = [...slatePlayers].sort((a, b) => (a.blend > b.blend ? -1 : a.blend < b.blend ? 1 : 0));
   const slateTable = {
-    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Obs. avg", "Last 10", "Floor", "Ceiling", "Low", "High", "Skipped", HISTORIC_PRICE_HEADER],
-    rows: slateList.map((p) => [p.n, p.t, p.rp, rpOf(p), HISTORIC_BASE_DISCOUNT, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.mean), f1(p.l10), ...rangeCells(p), "", money(lowAskOf(prices, p))]),
+    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Obs. avg", "Last 10", "Floor", "Ceiling", "Low", "High", "Skipped", HISTORIC_PRICE_HEADER, HISTORIC_TIER_HEADER],
+    rows: slateList.map((p) => [p.n, p.t, p.rp, rpOf(p), HISTORIC_BASE_DISCOUNT, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.mean), f1(p.l10), ...rangeCells(p), "", money(lowAskOf(prices, p)), tierOf(prices, p)]),
   };
   // Players table: page default sort (site AVG, high to low).
   const playerList = [...D.players].sort((a, b) => {
@@ -211,8 +218,8 @@ export function historicExport(dataset, { todayET, slateIndex, date, prices } = 
     return A > B ? -1 : A < B ? 1 : 0;
   });
   const playersTable = {
-    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Last 10", "Floor", "Ceiling", "Low", "High", HISTORIC_PRICE_HEADER],
-    rows: playerList.map((p) => [p.n, p.t, p.rp, rpOf(p), HISTORIC_BASE_DISCOUNT, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.l10), ...rangeCells(p), money(lowAskOf(prices, p))]),
+    headers: ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Last 10", "Floor", "Ceiling", "Low", "High", HISTORIC_PRICE_HEADER, HISTORIC_TIER_HEADER],
+    rows: playerList.map((p) => [p.n, p.t, p.rp, rpOf(p), HISTORIC_BASE_DISCOUNT, p.avg ?? "", f1(p.blend), ppr(p) == null ? "" : ppr(p).toFixed(3), f1(p.l10), ...rangeCells(p), money(lowAskOf(prices, p)), tierOf(prices, p)]),
   };
   const result = slate ? optimizeSlate(D, slatePlayers) : { best: [], alts: [] };
   return {
@@ -226,7 +233,7 @@ export function historicExport(dataset, { todayET, slateIndex, date, prices } = 
     lineup: result.best.length ? lineupOut(result.best, D.budget, prices) : null,
     alternates: result.alts.map((l) => lineupOut(l, D.budget, prices)),
     pricesAsOf: prices ? prices.asOf || null : null,
-    pricesNote: prices ? (prices.error ? `Listing prices unavailable: ${prices.error}` : "C/F Low Ask = lowest current Common/Fandom listing on Top Shot, USD, at the time shown; market data only.") : null,
+    pricesNote: prices ? (prices.error ? `Listing prices unavailable: ${prices.error}` : "Moment Low Ask = lowest current listing of any of the player's Moments on Top Shot, USD, at the time shown; Low Ask Tier = that listing's tier (C/F, R, L, U). Market data only.") : null,
     slateTable,
     playersTable,
   };
@@ -310,8 +317,8 @@ export function exportMarkdown({ generatedAt, league, date, classic, pro, histor
       out.push(`Slate: ${h.slate ? `${h.slate.label || ""}${h.slate.date ? ` (${h.slate.date})` : ""} · ${h.slate.teams.join(", ")}` : "none"} · Budget ${h.budget} RP · ${h.lineupSize} players · Data updated ${h.updated || "unknown"}`);
       if (h.lineup) {
         out.push("", `### Top projected lineup (${h.lineup.projected} projected, ${h.lineup.rpUsed}/${h.budget} RP)`);
-        out.push(toMarkdownTable(["Player", "Team", "RP", "Blend", HISTORIC_PRICE_HEADER], h.lineup.players.map((p) => [p.name, p.team, p.rp, p.blend, money(p.cfLowAsk)])));
-        if (h.pricesNote) out.push("", `${h.pricesNote}${h.pricesAsOf ? ` Prices as of ${h.pricesAsOf}.` : ""}${h.lineup.cfLowAskTotal != null ? ` Five lowest listings total $${h.lineup.cfLowAskTotal.toFixed(2)}.` : ""}`);
+        out.push(toMarkdownTable(["Player", "Team", "RP", "Blend", HISTORIC_PRICE_HEADER, HISTORIC_TIER_HEADER], h.lineup.players.map((p) => [p.name, p.team, p.rp, p.blend, money(p.lowAsk), p.lowAskTier || ""])));
+        if (h.pricesNote) out.push("", `${h.pricesNote}${h.pricesAsOf ? ` Prices as of ${h.pricesAsOf}.` : ""}${h.lineup.lowAskTotal != null ? ` Five lowest listings total $${h.lineup.lowAskTotal.toFixed(2)}.` : ""}`);
         h.alternates.forEach((a, i) => out.push("", `Alternate ${i + 1} (${a.projected}, ${a.rpUsed} RP): ${a.players.map((p) => `${p.name} (${p.rp})`).join(", ")}`));
       }
       out.push("", "### Today's slate", toMarkdownTable(h.slateTable.headers, h.slateTable.rows));

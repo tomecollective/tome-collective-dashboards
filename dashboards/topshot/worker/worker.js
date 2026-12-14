@@ -832,6 +832,27 @@ export function commonFandomLowAsks(snapshot, names) {
   }
   return out;
 }
+// Lowest NBA listing per player across every set tier, with the tier of that
+// listing (C/F, R, L, U by the set's tier, the same mapping as the discount
+// tiers; no price-based tier). Also the lowest per tier, for a tooltip.
+// Market data only: nothing here picks, filters or ranks players by price.
+const TIER_CODE = { Common: "C/F", Fandom: "C/F", Rare: "R", Legendary: "L", Ultimate: "U" };
+export function momentLowAsks(snapshot, names) {
+  const want = names && names.length ? new Set(names.map((n) => normalizeName(n))) : null;
+  const out = {};
+  for (const e of snapshot?.editions || []) {
+    if (e.lowAsk == null || !e.playerName) continue;
+    if (e.league && String(e.league).toUpperCase() !== "NBA") continue;
+    const code = TIER_CODE[discountSetTier(e.setName, e.tier)];
+    if (!code) continue;
+    const k = normalizeName(e.playerName);
+    if (want && !want.has(k)) continue;
+    const cur = (out[k] ||= { name: e.playerName, lowAsk: null, tier: null, setName: null, byTier: {} });
+    if (cur.byTier[code] == null || e.lowAsk < cur.byTier[code]) cur.byTier[code] = e.lowAsk;
+    if (cur.lowAsk == null || e.lowAsk < cur.lowAsk) Object.assign(cur, { lowAsk: e.lowAsk, tier: code, setName: e.setName || null });
+  }
+  return out;
+}
 async function handleCfLowAsk(request, env, url) {
   const token = request.headers.get("X-Tome-Internal");
   if (!env.TOME_INTERNAL_TOKEN || !token || token.trim() !== String(env.TOME_INTERNAL_TOKEN).trim()) {
@@ -840,7 +861,8 @@ async function handleCfLowAsk(request, env, url) {
   const names = (url.searchParams.get("names") || "").split("|").map((s) => s.trim()).filter(Boolean);
   const snapshotRaw = await env.TOPSHOT_KV.get(EDITIONS_SNAPSHOT_KEY);
   const snapshot = snapshotRaw ? JSON.parse(snapshotRaw) : null;
-  return Response.json({ asOf: snapshot?.builtAt || null, players: commonFandomLowAsks(snapshot, names) });
+  const pick = url.pathname.endsWith("/moment-lowask") ? momentLowAsks : commonFandomLowAsks;
+  return Response.json({ asOf: snapshot?.builtAt || null, players: pick(snapshot, names) });
 }
 async function handleRequest(request, env) {
   const url = new URL(request.url);
@@ -895,7 +917,7 @@ async function handleRequest(request, env) {
   if (url.pathname === "/api/topshot/eligible" && request.method === "GET") {
     return handleEligible(request, env, url);
   }
-  if (url.pathname === "/api/topshot/cf-lowask" && request.method === "GET") {
+  if ((url.pathname === "/api/topshot/cf-lowask" || url.pathname === "/api/topshot/moment-lowask") && request.method === "GET") {
     return handleCfLowAsk(request, env, url);
   }
   if (url.pathname === "/admin/sweep-sets-range" && request.method === "POST") {

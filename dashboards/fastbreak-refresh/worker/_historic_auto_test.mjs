@@ -87,6 +87,9 @@ function makeDataset() {
   };
 }
 const get = async (env, k) => JSON.parse(await env.FASTBREAK_KV.get(k));
+// The tick also adds tabs for the run's upcoming days (auto slates); the box-score
+// checks below compare everything else.
+const manual = (D) => ({ ...D, slates: D.slates.filter((s) => !s.auto) });
 
 // -- Schedule parsing --------------------------------------------------------------
 const contests = A.parseHistoricSchedule(pageHtml());
@@ -119,7 +122,7 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   assert.equal(st.nextContest.id, "run-fb-historic-2026-11-16-v2-d3");
   assert.equal(st.nextContest.dueAt, "2026-11-19T03:15:00.000Z");
   assert.equal(browserCalls.length, 0, "no browser time spent");
-  assert.deepEqual(await get(env, "fastbreak:historic:optimizer"), makeDataset(), "dataset untouched");
+  assert.deepEqual(manual(await get(env, "fastbreak:historic:optimizer")), makeDataset(), "dataset untouched");
   // Quiet ticks before the next due time do not even fetch the page.
   let fetched = 0;
   const r2 = await A.runHistoricAutoTick(env, { validate, now: now + 5 * 60 * 1000, fetchImpl: async () => { fetched++; return fetchPage(); } });
@@ -160,7 +163,7 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   assert.deepEqual(Object.keys(after).sort(), [...Object.keys(before), "boxScoreContests", "boxScoresUpdated", "boxScoresUpdatedAt", "pendingBoxScores"].sort());
   assert.ok(!after.players.some((p) => p.n === "Muggsy Bogues"), "held player is not added to players");
   assert.deepEqual(after.pendingBoxScores, [{ n: "Muggsy Bogues", t: "CHA", g: [38.5], s: [[7, 6, 9, 3, 0, 0]] }]);
-  assert.deepEqual(after.slates, before.slates, "slates untouched");
+  assert.deepEqual(manual(after).slates, before.slates, "slates untouched");
   const mc = after.players.find((p) => p.n === "Tracy McGrady");
   assert.deepEqual(Object.keys(mc).sort(), ["avg", "g", "n", "rp", "s", "t"]);
   assert.equal(mc.rp, 60);
@@ -194,7 +197,7 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   const r = await A.ingestContest(env, d2, { validate, dryRun: true });
   assert.equal(r.appended, 49);
   assert.equal(r.dryRun, true);
-  assert.deepEqual(await get(env, "fastbreak:historic:optimizer"), makeDataset());
+  assert.deepEqual(manual(await get(env, "fastbreak:historic:optimizer")), makeDataset());
 }
 
 // -- Games not final yet: waits; no binding: fails safely and gives up --------------------------
@@ -215,7 +218,7 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   }
   const t5 = await A.runHistoricAutoTick(noBrowser, { validate, now: A.dueAtMs(d3) + 30 * 60 * 1000, fetchImpl: finalPage });
   assert.equal(t5.action, "gave-up");
-  assert.deepEqual(await get(env, "fastbreak:historic:optimizer"), makeDataset(), "nothing written on failure");
+  assert.deepEqual(manual(await get(env, "fastbreak:historic:optimizer")), makeDataset(), "nothing written on failure");
 }
 
 // -- A short read (fewer box scores than games) is refused ------------------------------------
@@ -226,7 +229,58 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   };
   await env.FASTBREAK_KV.put("fastbreak:historic:optimizer", JSON.stringify(makeDataset()));
   await assert.rejects(A.ingestContest(env, d2, { validate }), /read 3 of 5 box scores: game 3/);
-  assert.deepEqual(await get(env, "fastbreak:historic:optimizer"), makeDataset());
+  assert.deepEqual(manual(await get(env, "fastbreak:historic:optimizer")), makeDataset());
+}
+
+// -- Run tabs: the newest run's days become dated slates by themselves ------------------------------
+{
+  // Run 5 shape: two runs on the page; only the newest run's upcoming days are added.
+  const c = (run, d, lockSec, home, away) => ({ id: `${run}-${d}`, runId: run, name: d, locksAt: lockSec, games: [{ home, away, status: 1, startsAt: lockSec }] });
+  const ET = (iso) => Date.parse(iso) / 1000; // lock times as UTC seconds
+  const list = [
+    c("run4", "d14", ET("2026-12-14T00:00:00Z"), "1610612761", "1610612752"), // older run: ignored
+    c("run5", "d1", ET("2026-12-15T00:30:00Z"), "1610612761", "1610612752"), // Mon Dec 14, 7:30pm ET
+    c("run5", "d2", ET("2026-12-16T00:30:00Z"), "1610612750", "1610612757"), // Tue Dec 15
+    c("run5", "d3", ET("2026-12-17T00:30:00Z"), "1610612738", "1610612999"), // Wed Dec 16, one unknown team
+    c("run5", "d0", ET("2026-12-14T00:30:00Z"), "1610612759", "1610612765"), // Sun Dec 13: already past
+  ];
+  const D = makeDataset();
+  D.slates = [{ label: "Mon, Dec 14 (paste)", date: "2026-12-14", teams: ["TOR"], players: ["Tracy McGrady"] }];
+  const r = A.mergeRunSlates(D, list, { todayET: "2026-12-14" });
+  assert.equal(r.run, "run5");
+  assert.deepEqual(r.added, ["2026-12-15", "2026-12-16"], "existing Dec 14 slate kept, past day skipped");
+  assert.deepEqual(D.slates.map((s) => s.date), ["2026-12-14", "2026-12-15", "2026-12-16"]);
+  assert.equal(D.slates[0].label, "Mon, Dec 14 (paste)", "a pasted slate is never replaced");
+  const tue = D.slates[1];
+  assert.equal(tue.label, "Tue, Dec 15");
+  assert.deepEqual(tue.teams, ["MIN", "POR"]);
+  assert.equal(tue.players.length, 10);
+  assert.ok(tue.auto);
+  assert.deepEqual(D.slates[2].players, ["Bill Russell"], "BOS players only");
+  assert.ok(r.problems.some((p) => p.includes("unmapped team id 1610612999")));
+  assert.equal(validate(D), null, "dataset still valid");
+  // Running it again adds nothing.
+  assert.deepEqual(A.mergeRunSlates(D, list, { todayET: "2026-12-14" }).added, []);
+}
+
+// -- A sleeping tick still reads the schedule once per ET day for new tabs --------------------------
+{
+  const env = { FASTBREAK_KV: makeKV(), BROWSER };
+  await env.FASTBREAK_KV.put("fastbreak:historic:optimizer", JSON.stringify(makeDataset()));
+  const now = Date.parse("2026-11-17T23:05:00Z"); // 6:05pm ET Nov 17
+  await env.FASTBREAK_KV.put(A.HISTORIC_AUTO_STATE_KEY, JSON.stringify({ startedAt: "2026-11-16T12:00:00Z", done: { "run-fb-historic-2026-11-16-v2-d1": { skipped: "x" } }, attempts: {}, waitUntil: new Date(now + 3 * 3600 * 1000).toISOString(), slatesSyncedOn: "2026-11-16" }));
+  let fetched = 0;
+  await A.runHistoricAutoTick(env, { validate, now, fetchImpl: async () => { fetched++; return fetchPage(); } });
+  assert.equal(fetched, 1, "schedule read despite the sleep");
+  const D = await get(env, "fastbreak:historic:optimizer");
+  assert.deepEqual(D.slates.filter((s) => s.auto).map((s) => s.date), ["2026-11-17", "2026-11-18"]);
+  const st = await get(env, A.HISTORIC_AUTO_STATE_KEY);
+  assert.equal(st.slatesSyncedOn, "2026-11-17");
+  assert.deepEqual(st.lastSlateSync.added, ["2026-11-17", "2026-11-18"]);
+  // Next tick the same evening sleeps again without fetching.
+  await env.FASTBREAK_KV.put(A.HISTORIC_AUTO_STATE_KEY, JSON.stringify({ ...st, waitUntil: new Date(now + 3 * 3600 * 1000).toISOString() }));
+  await A.runHistoricAutoTick(env, { validate, now: now + 5 * 60 * 1000, fetchImpl: async () => { fetched++; return fetchPage(); } });
+  assert.equal(fetched, 1, "only once per day");
 }
 
 // -- The Worker routes the Historic cron to this module only --------------------------------------

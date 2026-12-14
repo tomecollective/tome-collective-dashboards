@@ -237,6 +237,12 @@ visually with the dashboard itself) ----------------------------------- */
 .hx-result .hx-pick { display:inline-block; background:var(--surface); border:0.5px solid var(--border-str); border-radius:20px; padding:4px 12px; margin:4px 6px 0 0; font-size:0.78rem; }
 .hx-alt { font-size:0.74rem; color:var(--text-3); margin-top:8px; }
 tr.hx-pick-row td { background: rgba(15,163,119,0.14); }
+td.hx-ask { white-space:nowrap; }
+.hx-tier { display:inline-flex; align-items:center; justify-content:center; min-width:1.45em; height:1.45em; padding:0 3px; border-radius:999px; font-size:0.62rem; font-weight:600; line-height:1; vertical-align:middle; border:1px solid currentColor; box-sizing:border-box; }
+.hx-tier-cf { color:var(--text-2); }
+.hx-tier-r { color:#2f7fd8; }
+.hx-tier-l { color:#c08a12; }
+.hx-tier-u { color:#9b4dca; }
 .hx-was { color:var(--text-3); text-decoration:line-through; margin-right:5px; }
 /* ? help circles + data tooltips (one floating box, so table scrolling never clips it) */
 .hx-help { display:inline-flex; align-items:center; justify-content:center; width:14px; height:14px; margin-left:4px; border-radius:50%; border:1px solid var(--text-3); color:var(--text-3); font-size:9px; font-weight:700; line-height:1; cursor:help; vertical-align:1px; text-transform:none; letter-spacing:0; }
@@ -418,7 +424,7 @@ header to sort.
     </table></div></div>
   </div>
 
-  <p class="note" id="hx-note">Run 5: you need a Moment of a player to play him in Historic, so everyone starts at the lowest tier, Common/Fandom (5% off). Load your collection above to fill in your tiers (Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%); players you don't own are marked Out and left out of the optimizer. You can also set each player by hand. Your choices stay in this browser only. Blend = season AVG (offset-corrected) combined with each player's Historic games, weighting AVG like 4 games and recent games more (each game counts half as much as one five games newer). Last 10 = the last ten Historic games as bars (green beat the projection, gray within his typical range, red below his floor) with their average. Pts/RP = projection per Roster Point at your price. Range = worst-to-best game as a thin line, a typical bad-to-good night (20th–80th percentile, from 5 games) as the thick bar, projection as the tick. Hover or tap any chart or ? for details. All before discounts; the CSV has the exact numbers. Budget 350 RP, exactly 5 players. Discounted RP rounds to the nearest whole number, with .5 rounding down.</p>
+  <p class="note" id="hx-note">Run 5: you need a Moment of a player to play him in Historic, so everyone starts Out and the optimizer only uses players you mark as owned. Load your collection above to fill in your tiers (Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%), or set each player by hand. Moment Low Ask = the lowest current listing of any Moment of that player on Top Shot, with that listing's tier in the circle (C/F, R, L, U); market data only, and the optimizer never uses it. Your choices stay in this browser only. Blend = season AVG (offset-corrected) combined with each player's Historic games, weighting AVG like 4 games and recent games more (each game counts half as much as one five games newer). Last 10 = the last ten Historic games as bars (green beat the projection, gray within his typical range, red below his floor) with their average. Pts/RP = projection per Roster Point at your price. Range = worst-to-best game as a thin line, a typical bad-to-good night (20th–80th percentile, from 5 games) as the thick bar, projection as the tick. Hover or tap any chart or ? for details. All before discounts; the CSV has the exact numbers. Budget 350 RP, exactly 5 players. Discounted RP rounds to the nearest whole number, with .5 rounding down.</p>
 </div>
 
 <div id="view-admin">
@@ -1186,14 +1192,15 @@ function syncLeagueToggles() {
 // page, shared by the Historic tab and the Full Data tab. Collector discounts
 // are personal, so they live only in this browser (localStorage).
 const HISTORIC_DATA_URL = WORKER_BASE + "/api/fastbreak/historic/optimizer";
-// Lowest current Common/Fandom listing per player (from the Top Shot index). Shown as
-// plain market data; the optimizer never looks at it.
+// Lowest current listing of any of a player's Moments (from the Top Shot index), with
+// that listing's tier (C/F, R, L, U). Shown as plain market data; the optimizer never
+// looks at it.
 const HISTORIC_PRICES_URL = WORKER_BASE + "/api/fastbreak/historic/prices";
 const HX_PCTS = [0, 5, 10, 15, 20];
 // Run 5 (Dec 14, 2026): Historic needs a Moment of the player to play him, so there is no
-// full-price option any more. Every player starts at the lowest tier, Common / Fandom (5%);
-// 0 now means "Not owned" and keeps the player out of the optimizer.
-const HX_DEFAULT_PCT = 5;
+// full-price option any more. 0 means "Not owned" and keeps the player out of the
+// optimizer. Every player starts Out until the reader sets a tier or fills from a collection.
+const HX_DEFAULT_PCT = 0;
 const HX_TIER_NAMES = { 0: "Not owned (can't be played)", 5: "Common / Fandom", 10: "Rare", 15: "Legendary", 20: "Ultimate" };
 const HX_LS = "fbHistoricDiscounts";
 const hx = { loaded: false, data: null, players: [], byName: {}, shift: 0, slateIdx: 0, sub: "slate",
@@ -1368,10 +1375,10 @@ const HX_HELP = {
   blend: "Our projection. Mixes the site AVG with every Historic game this player has played, leaning on recent games. This is what the optimizer uses.",
   mean: "Plain average of all Historic games on record.",
   l10: "Bars = the last 10 Historic games, oldest to newest. Green = beat his projection. Gray = short of it but inside his typical range. Red = below his typical bad night (floor). The number is the 10-game average, which the column sorts by.",
-  ask: "Lowest current listing for any Common or Fandom Moment of this player on Top Shot, in USD, at the time shown under the lineup. Market data only, refreshed about every 15 minutes; prices move, and the optimizer doesn't use them. -- means no Common/Fandom listing was found.",
+  ask: "Lowest current listing for any Moment of this player on Top Shot, in USD, with that listing's tier in the circle: C/F = Common or Fandom, R = Rare, L = Legendary, U = Ultimate (by the Moment's set). Hover the price for the lowest listing in each tier. Market data only, refreshed about every 15 minutes; prices move, and the optimizer doesn't use them. -- means no listing was found.",
   ppr: "Projected points per Roster Point, at your discounted price (projection ÷ your RP). Higher = more points for the money; handy for filling the last spots. The optimizer already balances points and price, so a high number alone doesn't make a pick.",
   range: "Thin line = worst to best Historic game. Thick bar = a typical bad night to a typical good night (20th to 80th percentile, from 5 games). Tick = projection. Numbers = typical bad – good night. Sorts by the bad-night number (floor). Hover or tap for exact values. Before discounts.",
-  disc: "Your collector tier for this player: Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%. Out = you don't own him, so he can't be played in Run 5 and the optimizer leaves him out. Everyone starts at Common/Fandom. Use Fill my discounts above, or click to set by hand.",
+  disc: "Your collector tier for this player: Common/Fandom 5%, Rare 10%, Legendary 15%, Ultimate 20%. Out = you don't own him, so he can't be played in Run 5 and the optimizer leaves him out. Everyone starts Out. Use Fill my discounts above, or click to set by hand.",
   skip: "Leave this player out when you click Optimize lineup.",
 };
 const hxHelp = (k) => (HX_HELP[k] ? `<span class="hx-help" tabindex="0" data-tip="${hxEsc(HX_HELP[k])}">?</span>` : "");
@@ -1411,8 +1418,20 @@ const hxPPR = (p) => { const rp = hxRP(p), v = hxVal(p); return rp > 0 && v != n
 const hxPPRCell = (p) => { const x = hxPPR(p); return `<td>${x == null ? "--" : x.toFixed(2)}</td>`; };
 const hxRangeCells = (p) => `<td>${hxFormBars(p)}</td><td>${hxRangeBar(p)}</td>`;
 const hxRangeCsv = (p) => [p.floor, p.ceil, p.lo, p.hi].map((x) => (x == null ? "" : x.toFixed(1)));
-const hxAsk = (p) => (hx.prices && typeof hx.prices.byName[p.n] === "number" ? hx.prices.byName[p.n] : null);
-const hxAskCell = (p) => { const a = hxAsk(p); return `<td>${a == null ? "--" : "$" + a.toFixed(2)}</td>`; };
+const hxAskRec = (p) => {
+  const x = hx.prices && hx.prices.byName ? hx.prices.byName[p.n] : null;
+  return x && typeof x.ask === "number" ? x : null;
+};
+const hxAsk = (p) => { const x = hxAskRec(p); return x ? x.ask : null; };
+const hxAskTier = (p) => { const x = hxAskRec(p); return x && x.tier ? x.tier : ""; };
+const HX_TIER_BADGE = { "C/F": "Common / Fandom", R: "Rare", L: "Legendary", U: "Ultimate" };
+const hxTierBadge = (t) => (t ? `<span class="hx-tier hx-tier-${t === "C/F" ? "cf" : t.toLowerCase()}" title="${HX_TIER_BADGE[t] || t}">${hxEsc(t)}</span>` : "");
+const hxAskCell = (p) => {
+  const x = hxAskRec(p);
+  if (!x) return `<td>--</td>`;
+  const tip = x.byTier ? ["C/F", "R", "L", "U"].filter((t) => typeof x.byTier[t] === "number").map((t) => `${t} $${x.byTier[t].toFixed(2)}`).join(" · ") : "";
+  return `<td class="hx-ask"${tip ? ` title="Lowest by tier: ${hxEsc(tip)}"` : ""}>$${x.ask.toFixed(2)} ${hxTierBadge(x.tier)}</td>`;
+};
 const hxAskCsv = (p) => { const a = hxAsk(p); return a == null ? "" : a.toFixed(2); };
 const hxPricesAsOf = () => {
   if (!hx.prices || !hx.prices.asOf) return "";
@@ -1452,7 +1471,7 @@ function hxRender() {
     const st = hx.sort.slate;
     const list = hxSlatePlayers().filter((p) => (p.n + " " + p.t).toLowerCase().includes(q)).sort(hxSorter(st));
     hx.shownSlate = list;
-    hxHead("hx-slate-head", [{ t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "RP", k: "rp", h: "rp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Obs. avg", k: "mean", h: "mean" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "C/F low ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }, { t: "Skip", h: "skip" }], st);
+    hxHead("hx-slate-head", [{ t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "RP", k: "rp", h: "rp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Obs. avg", k: "mean", h: "mean" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "Moment Low Ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }, { t: "Skip", h: "skip" }], st);
     const picks = hx.result ? new Set(hx.result.best.map((p) => p.n)) : new Set();
     document.getElementById("hx-slate-body").innerHTML = list.map((p, i) =>
       `<tr class="${picks.has(p.n) ? "hx-pick-row" : ""}"><td>${i + 1}</td><td>${hxEsc(p.n)}</td><td>${hxEsc(p.t)}</td><td>${hxRpCell(p)}</td><td>${hxF1(p.avg)}</td><td><strong>${hxF1(p.blend)}</strong></td>${hxPPRCell(p)}<td>${hxF1(p.mean)}</td>${hxRangeCells(p)}${hxAskCell(p)}<td>${hxDiscButtons(p)}</td><td><input type="checkbox" data-hxex="${hxEsc(p.n)}"${hx.excluded.has(p.n) ? " checked" : ""}></td></tr>`).join("");
@@ -1462,17 +1481,23 @@ function hxRender() {
       const line = (l) => l.map((p) => `${hxEsc(p.n)} (${hxRP(p)})`).join(", ");
       r.innerHTML = `<div class="hx-result"><strong>Optimal lineup</strong> <span class="toggle-note">by ${hx.rating === "avg" ? "site AVG" : "blend"}, with your discounts</span>
         <div class="objective-row" style="margin:10px 0 4px"><div class="objective-tile"><div class="val">${hxF1(hxSum(L, hxVal))}</div><div class="lbl">Projected score</div></div><div class="objective-tile"><div class="val">${hxSum(L, hxRP)} / ${D.budget}</div><div class="lbl">RP used</div></div><div class="objective-tile"><div class="val">${D.budget - hxSum(L, hxRP)}</div><div class="lbl">RP left</div></div></div>
-        <div>${L.map((p) => `<span class="hx-pick">${hxEsc(p.n)} · ${hxRP(p)} RP${hxPct(p) ? " (−" + hxPct(p) + "%)" : ""} · ${hxF1(hxVal(p))}${hxAsk(p) != null ? " · C/F low ask $" + hxAsk(p).toFixed(2) : ""}</span>`).join("")}</div>
-        ${hx.prices && L.every((p) => hxAsk(p) != null) ? `<div class="toggle-note" style="margin-top:6px">Lowest Common/Fandom listings for these five total $${hxSum(L, hxAsk).toFixed(2)} (Top Shot listing prices as of ${hxEsc(hxPricesAsOf())}; market data only).</div>` : ""}
+        <div>${L.map((p) => `<span class="hx-pick">${hxEsc(p.n)} · ${hxRP(p)} RP${hxPct(p) ? " (−" + hxPct(p) + "%)" : ""} · ${hxF1(hxVal(p))}${hxAsk(p) != null ? " · low ask $" + hxAsk(p).toFixed(2) + " " + hxTierBadge(hxAskTier(p)) : ""}</span>`).join("")}</div>
+        ${hx.prices && L.every((p) => hxAsk(p) != null) ? `<div class="toggle-note" style="margin-top:6px">Lowest listings for these five total $${hxSum(L, hxAsk).toFixed(2)} (Top Shot listing prices as of ${hxEsc(hxPricesAsOf())}; market data only).</div>` : ""}
         ${hx.result.alts.map((l, i) => `<div class="hx-alt"><strong>Alternate ${i + 1}</strong> (${hxF1(hxSum(l, hxVal))}, ${hxSum(l, hxRP)} RP): ${line(l)}</div>`).join("")}</div>`;
-    } else r.innerHTML = "";
+    } else {
+      // Everyone starts Out (Run 5), so a new reader sees no lineup until they mark players.
+      const owned = hxSlatePlayers().filter((p) => !hx.excluded.has(p.n) && hxOwned(p)).length;
+      r.innerHTML = `<div class="toggle-note" style="margin-top:6px">${owned < 5
+        ? `Everyone starts Out, so there's no lineup yet. Use Fill my discounts above or set a tier for at least 5 players you own (${owned} marked on this slate).`
+        : "No lineup of 5 fits the 350 RP budget with the players you've marked."}</div>`;
+    }
   } else {
     const q = document.getElementById("hx-psearch").value.toLowerCase(), tf = document.getElementById("hx-team").value;
     const st = hx.sort.players;
     const list = hx.players.filter((p) => (!tf || p.t === tf) && (p.n + " " + p.t).toLowerCase().includes(q)).sort(hxSorter(st));
     hx.shown = list;
     document.getElementById("hx-pmeta").textContent = `${list.length} players · ${hx.players.filter((p) => !hxOwned(p)).length} marked Out`;
-    hxHead("hx-players-head", [{ t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "Base RP", k: "rp", h: "baserp" }, { t: "Your RP", h: "yourrp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "C/F low ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }], st);
+    hxHead("hx-players-head", [{ t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "Base RP", k: "rp", h: "baserp" }, { t: "Your RP", h: "yourrp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "Moment Low Ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }], st);
     document.getElementById("hx-players-body").innerHTML = list.map((p, i) =>
       `<tr><td>${i + 1}</td><td>${hxEsc(p.n)}</td><td>${hxEsc(p.t)}</td><td>${p.rp}</td><td>${hxRP(p)}</td><td>${hxF1(p.avg)}</td><td>${hxF1(p.blend)}</td>${hxPPRCell(p)}${hxRangeCells(p)}${hxAskCell(p)}<td>${hxDiscButtons(p)}</td></tr>`).join("");
   }
@@ -1485,12 +1510,12 @@ function hxDownloadCSV() {
   let headers, rows, view;
   if (hx.sub === "slate") {
     view = "slate";
-    headers = ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Obs. avg", "Last 10", "Floor", "Ceiling", "Low", "High", "Skipped", "C/F Low Ask ($)"];
-    rows = (hx.shownSlate || hxSlatePlayers()).map((p) => [p.n, p.t, p.rp, hxRP(p), hxPct(p), p.avg ?? "", p.blend == null ? "" : p.blend.toFixed(1), hxPPR(p) == null ? "" : hxPPR(p).toFixed(3), p.mean == null ? "" : p.mean.toFixed(1), p.l10 == null ? "" : p.l10.toFixed(1), ...hxRangeCsv(p), hx.excluded.has(p.n) ? "Yes" : "", hxAskCsv(p)]);
+    headers = ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Obs. avg", "Last 10", "Floor", "Ceiling", "Low", "High", "Skipped", "Moment Low Ask ($)", "Low Ask Tier"];
+    rows = (hx.shownSlate || hxSlatePlayers()).map((p) => [p.n, p.t, p.rp, hxRP(p), hxPct(p), p.avg ?? "", p.blend == null ? "" : p.blend.toFixed(1), hxPPR(p) == null ? "" : hxPPR(p).toFixed(3), p.mean == null ? "" : p.mean.toFixed(1), p.l10 == null ? "" : p.l10.toFixed(1), ...hxRangeCsv(p), hx.excluded.has(p.n) ? "Yes" : "", hxAskCsv(p), hxAskTier(p)]);
   } else {
     view = "players";
-    headers = ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Last 10", "Floor", "Ceiling", "Low", "High", "C/F Low Ask ($)"];
-    rows = (hx.shown || hx.players).map((p) => [p.n, p.t, p.rp, hxRP(p), hxPct(p), p.avg ?? "", p.blend == null ? "" : p.blend.toFixed(1), hxPPR(p) == null ? "" : hxPPR(p).toFixed(3), p.l10 == null ? "" : p.l10.toFixed(1), ...hxRangeCsv(p), hxAskCsv(p)]);
+    headers = ["Player", "Team", "Base RP", "Your RP", "Discount %", "AVG", "Blend", "Pts/RP", "Last 10", "Floor", "Ceiling", "Low", "High", "Moment Low Ask ($)", "Low Ask Tier"];
+    rows = (hx.shown || hx.players).map((p) => [p.n, p.t, p.rp, hxRP(p), hxPct(p), p.avg ?? "", p.blend == null ? "" : p.blend.toFixed(1), hxPPR(p) == null ? "" : hxPPR(p).toFixed(3), p.l10 == null ? "" : p.l10.toFixed(1), ...hxRangeCsv(p), hxAskCsv(p), hxAskTier(p)]);
   }
   const slug = String(slate.label || "slate").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   triggerDownload([headers.join(","), ...rows.map((r) => r.map(csvEscape).join(","))], `tome-edge-fastbreak-nba-historic-${view}-${slug}-${todayFileSuffix()}.csv`);

@@ -84,6 +84,7 @@ Eastern Time via `Intl` (handles the EDT/EST switch in November).
 | `GET /api/fastbreak/historic?day=` · `GET …/historic/status` | Historic public + status. |
 | `POST /api/fastbreak/historic/seed` · `POST …/historic/objectives/day` · `POST …/historic/advance` | Historic admin. |
 | `POST /api/fastbreak/historic/auto/run` | `{contestId, dryRun}` load one Historic day's box scores now (admin; `dryRun` defaults to true). |
+| `POST /api/fastbreak/historic/slates/sync` | `{dryRun}` add the newest run's days on Top Shot's public Historic page as dated slates (Historic tabs) now (admin). The Historic cron does the same once per ET day from about 6pm CT. Existing slates are never changed, past days are skipped, and each new slate's pool is every dataset player on that day's teams. |
 | `GET /api/fastbreak/export/today[.md\|.json]` · `GET …/export/<table>.csv\|.json` | Read-only table exports (see below). Export gate. |
 
 POSTs require the `X-Admin-Token` header (`FASTBREAK_ADMIN_TOKEN` secret). The admin
@@ -184,7 +185,7 @@ the box-score automation and the morning price script update. No BALLDONTLIE cal
 | `/api/fastbreak/export/classic.csv` · `pro.csv` | The day table, page columns, Ovr Rank order, OUT last; Pro hides players with no Moment in tonight's sets when the set list is verified. |
 | `/api/fastbreak/export/historic-slate.csv` · `historic-players.csv` | Historic tables at **Common/Fandom (5% off every player)**: Run 5 needs a Moment to play a player, so there is no full price any more. |
 | `/api/fastbreak/export/historic-lineup.csv` | The Common/Fandom optimal lineup (by blend) and up to two alternates, as on the page. |
-| `/api/fastbreak/historic/prices` (subscriber key) | Lowest current Common/Fandom listing per Historic player, from the tome-topshot index (`/api/topshot/cf-lowask`, internal token), cached 15 minutes. The Historic exports and the page show it as a last column, **C/F Low Ask ($)**, with the time it was read. It is market data only: nothing picks, filters or caps players by price. |
+| `/api/fastbreak/historic/prices` (subscriber key) | Lowest current listing of any Moment per Historic player, with that listing's tier (C/F, R, L, U by set tier) and the lowest per tier, from the tome-topshot index (`/api/topshot/moment-lowask`, internal token), cached 15 minutes. `byName[name] = {ask, tier, byTier}`. The page shows it as **Moment Low Ask** with a tier circle; the Historic exports add **Moment Low Ask ($)** and **Low Ask Tier** as the last columns, with the time it was read. It is market data only: nothing picks, filters or caps players by price. |
 | `/api/fastbreak/export/historic-results.csv` | Yesterday's Historic results: every player's Fast Break score and line from the slate before the selected one, the lineup the data had on top going in, and `lineup=Name1,Name2,...` totalled. |
 
 Classic/Pro carry each objective's team target (`dailyTeamTarget`, and the per-player share) and
