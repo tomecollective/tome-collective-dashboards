@@ -214,6 +214,35 @@ edition size, which is what the tier was always defined by), but the raw
 circulation number shown to users could read as more available than
 actually exists for any set with a burn history.
 
+## Price source: Top Shot's public Atlas read service (Dec 2026)
+
+Dapper pointed us to a public, sanctioned read mount of the Atlas service
+(`https://nbatopshot.com/api/atlas/public/atlas.v1.<Service>/<Method>`, POST
+JSON, `"product":"nba"` in every body). This is not the Cloudflare-protected
+host described above; it is the mount Dapper's Top Shot API guide documents for
+agents. We follow the guide: a User-Agent naming the tool, about one request a
+second, results cached in KV, and reads only. Nothing here buys, sells, bids or
+lists.
+
+- `atlas.js` crawls `EditionService/SearchEditions` (hasListings, 100 a page,
+  ~148 pages / ~14,800 listed editions) in slices from the `4-54/10` cron,
+  40 pages a run by default (`ATLAS_PAGES_PER_RUN`, max 200). Slices overlap by
+  10 rows so editions that move up the list between runs are not skipped.
+- A finished crawl goes to KV `atlas:prices` (`asOf` = when the crawl started).
+  Progress lives in `atlas:crawl`.
+- `/api/topshot/moment-lowask` and `/cf-lowask` use Atlas while its last
+  crawl finished within 3 hours (`source: "atlas"`, Atlas's own tier field,
+  every parallel), and fall back to our Flow index otherwise
+  (`source: "index"`). The response shape is unchanged.
+- `/health` shows `atlas` (as-of time, editions, crawl offset, last error).
+- `POST /admin/atlas-run?pages=5` (X-Admin-Token) runs one slice on demand.
+- `/api/topshot/editions` still reads our own snapshot (not changed yet).
+
+Test run Dec 17 2026 (dashboards/topshot/atlas-probe): Atlas listed 14,790
+editions; on the 8,896 editions both sides priced the median ours/Atlas ratio
+was 1.001; Atlas priced 400 editions our index had no price for; our biggest
+gaps were stale outliers (e.g. a $1,000,000 ask where the real low was $0.38).
+
 ## Endpoints
 
 - `GET /api/topshot/editions` - the main feed. Query params: `season`

@@ -3,12 +3,15 @@
 // editions snapshot (which read every edition key on every run, ~7M KV reads/day).
 // It now patches only the editions it touched into the stored snapshot.
 // Full rebuilds remain on /admin/rebuild-snapshot and /admin/sweep-sets.
+// 2026-12-17: + Top Shot Atlas price crawl (atlas.js, cron 4-54/10); low-ask routes use it while fresh
+//             + POST /admin/atlas-run
 // 2026-10-20: + GET /api/topshot/eligible (Pro-night set eligibility, internal)
 //             + POST /admin/sweep-sets-range (incremental set sweep)
 
 import { normalizeName } from "../../shared/names.js";
 import { handleCollection, queryTopShotProfile } from "./collection.js";
 import { verifiedTier, verifiedSetLabel } from "./set-tiers.js";
+import { runAtlasSlice, freshAtlas, atlasRows, ATLAS_PRICES_KEY, ATLAS_CRAWL_KEY } from "./atlas.js";
 
 var FLOW_REST = "https://rest-mainnet.onflow.org/v1";
 var TOPSHOT_ADDR = "0x0b2a3299cc857e29";
@@ -875,10 +878,22 @@ function withCors(response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 var SET_SWEEP_CRON = "2-52/10 * * * *";
+// Top Shot Atlas price crawl, one slice per run (see atlas.js).
+var ATLAS_CRON = "4-54/10 * * * *";
+function atlasPagesPerRun(env) {
+  const n = parseInt(env.ATLAS_PAGES_PER_RUN || "", 10);
+  return n > 0 ? Math.min(n, 200) : 40;
+}
 export default {
   async scheduled(event, env, ctx) {
     if (event.cron === SET_SWEEP_CRON) {
       ctx.waitUntil(autoSweepNewSets(env).catch((err) => console.log("set sweep failed", String(err).slice(0, 200))));
+      return;
+    }
+    if (event.cron === ATLAS_CRON) {
+      ctx.waitUntil(runAtlasSlice(env, { pages: atlasPagesPerRun(env) })
+        .then((r) => console.log("atlas slice", JSON.stringify(r)))
+        .catch((err) => console.log("atlas slice failed", String(err).slice(0, 200))));
       return;
     }
     ctx.waitUntil((async () => {
@@ -895,40 +910,51 @@ export default {
   }
 };
 
-// Lowest current Common/Fandom listing per player, from the editions snapshot
-// (Run 5 Historic: you need a Moment to play a player, and Common/Fandom is the
-// cheapest tier). Plain market data for the Fast Break Historic tables: no
-// filtering or picking is done on it. Coverage: the snapshot knows only editions
-// it has seen listed since indexing began, so a player can show no price.
-export function commonFandomLowAsks(snapshot, names) {
+// Rows the low-ask readers work from. From our own Flow index (the editions
+// snapshot), the tier is the verified set tier; an edition with no verified tier
+// is left out rather than shown under a guess.
+function snapshotRows(snapshot) {
+  return (snapshot?.editions || []).map((e) => ({
+    playerName: e.playerName, league: e.league, setName: e.setName || null,
+    tier: verifiedTier(e.setID, e.circulation), lowAsk: e.lowAsk, listings: e.activeListingCount ?? null
+  }));
+}
+// Atlas rows when a fresh Atlas crawl is passed in, otherwise our index.
+function lowAskRows(snapshot, atlas) {
+  return atlas ? atlasRows(atlas) : snapshotRows(snapshot);
+}
+
+// Lowest current Common/Fandom listing per player (Run 5 Historic: you need a
+// Moment to play a player, and Common/Fandom is the cheapest tier). Plain market
+// data for the Fast Break Historic tables: no filtering or picking is done on it.
+// Coverage: Atlas lists every edition with a listing; our own index knows only
+// editions it has seen listed since indexing began, so a player can show no price.
+export function commonFandomLowAsks(snapshot, names, atlas = null) {
   const want = names && names.length ? new Set(names.map((n) => normalizeName(n))) : null;
   const out = {};
-  for (const e of snapshot?.editions || []) {
+  for (const e of lowAskRows(snapshot, atlas)) {
     if (e.lowAsk == null || !e.playerName) continue;
     if (e.league && String(e.league).toUpperCase() !== "NBA") continue;
-    const tier = verifiedTier(e.setID, e.circulation);
+    const tier = e.tier;
     if (tier !== "Common" && tier !== "Fandom") continue;
     const k = normalizeName(e.playerName);
     if (want && !want.has(k)) continue;
     const cur = out[k];
-    if (!cur || e.lowAsk < cur.lowAsk) out[k] = { name: e.playerName, lowAsk: e.lowAsk, setName: e.setName || null, tier, listings: e.activeListingCount ?? null };
+    if (!cur || e.lowAsk < cur.lowAsk) out[k] = { name: e.playerName, lowAsk: e.lowAsk, setName: e.setName || null, tier, listings: e.listings ?? null };
   }
   return out;
 }
-// Lowest NBA listing per player across every set tier, with the tier of that
-// listing (C/F, R, L, U by the set's tier, the same mapping as the discount
-// tiers; no price-based tier). Also the lowest per tier, for a tooltip.
-// Market data only: nothing here picks, filters or ranks players by price.
+// Lowest NBA listing per player across every tier, with the tier of that
+// listing (C/F, R, L, U; no price-based tier). Also the lowest per tier, for a
+// tooltip. Market data only: nothing here picks, filters or ranks players by price.
 const TIER_CODE = { Common: "C/F", Fandom: "C/F", Rare: "R", Legendary: "L", Ultimate: "U" };
-export function momentLowAsks(snapshot, names) {
+export function momentLowAsks(snapshot, names, atlas = null) {
   const want = names && names.length ? new Set(names.map((n) => normalizeName(n))) : null;
   const out = {};
-  for (const e of snapshot?.editions || []) {
+  for (const e of lowAskRows(snapshot, atlas)) {
     if (e.lowAsk == null || !e.playerName) continue;
     if (e.league && String(e.league).toUpperCase() !== "NBA") continue;
-    // Verified tier only: an edition whose set isn't on the verified list has no tier
-    // and is left out, rather than shown under a guessed tier.
-    const code = TIER_CODE[verifiedTier(e.setID, e.circulation)];
+    const code = TIER_CODE[e.tier];
     if (!code) continue;
     const k = normalizeName(e.playerName);
     if (want && !want.has(k)) continue;
@@ -938,19 +964,41 @@ export function momentLowAsks(snapshot, names) {
   }
   return out;
 }
+async function atlasHealth(env) {
+  const [pricesRaw, crawlRaw] = await Promise.all([env.TOPSHOT_KV.get(ATLAS_PRICES_KEY), env.TOPSHOT_KV.get(ATLAS_CRAWL_KEY)]);
+  const prices = pricesRaw ? JSON.parse(pricesRaw) : null;
+  const crawl = crawlRaw ? JSON.parse(crawlRaw) : null;
+  return {
+    pricesAsOf: prices?.asOf ?? null,
+    finishedAt: prices?.finishedAt ?? null,
+    editions: prices?.count ?? null,
+    inUse: !!freshAtlas(prices),
+    crawlStartedAt: crawl?.startedAt ?? null,
+    crawlOffset: crawl?.startedAt ? crawl.offset : null,
+    lastError: crawl?.lastError ?? null
+  };
+}
+async function readAtlas(env) {
+  const raw = await env.TOPSHOT_KV.get(ATLAS_PRICES_KEY);
+  return freshAtlas(raw ? JSON.parse(raw) : null);
+}
 async function handleCfLowAsk(request, env, url) {
   const token = request.headers.get("X-Tome-Internal");
   if (!env.TOME_INTERNAL_TOKEN || !token || token.trim() !== String(env.TOME_INTERNAL_TOKEN).trim()) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
   const names = (url.searchParams.get("names") || "").split("|").map((s) => s.trim()).filter(Boolean);
+  const pick = url.pathname.endsWith("/moment-lowask") ? momentLowAsks : commonFandomLowAsks;
+  // Top Shot's Atlas read service first, while its last full crawl is fresh.
+  // asOf is when that crawl started, so "prices as of" never overstates freshness.
+  const atlas = await readAtlas(env);
+  if (atlas) return Response.json({ asOf: atlas.asOf, source: "atlas", players: pick(null, names, atlas) });
   const snapshotRaw = await env.TOPSHOT_KV.get(EDITIONS_SNAPSHOT_KEY);
   const snapshot = snapshotRaw ? JSON.parse(snapshotRaw) : null;
-  const pick = url.pathname.endsWith("/moment-lowask") ? momentLowAsks : commonFandomLowAsks;
   // asOf is how far the index has read the chain, not when the snapshot was last
   // written, so a lagging index shows an honest (older) "prices as of" time.
   const readThrough = await env.TOPSHOT_KV.get("checkpoint:time");
-  return Response.json({ asOf: readThrough || snapshot?.builtAt || null, players: pick(snapshot, names) });
+  return Response.json({ asOf: readThrough || snapshot?.builtAt || null, source: "index", players: pick(snapshot, names) });
 }
 async function handleRequest(request, env) {
   const url = new URL(request.url);
@@ -969,8 +1017,15 @@ async function handleRequest(request, env) {
       checkpointTime,
       lagBlocks,
       snapshotEditions: snapshot?.editions?.length ?? null,
-      snapshotBuiltAt: snapshot?.builtAt ?? null
+      snapshotBuiltAt: snapshot?.builtAt ?? null,
+      atlas: await atlasHealth(env)
     });
+  }
+  // POST /admin/atlas-run?pages=5  (X-Admin-Token): one Atlas crawl slice now.
+  if (url.pathname === "/admin/atlas-run" && request.method === "POST") {
+    if (!checkAdminAuth(request, env)) return new Response("Unauthorized", { status: 401 });
+    const pages = Math.min(Math.max(parseInt(url.searchParams.get("pages") || "5", 10) || 5, 1), 200);
+    return Response.json(await runAtlasSlice(env, { pages }));
   }
   if (url.pathname === "/admin/run-index" && request.method === "POST") {
     if (!checkAdminAuth(request, env)) return new Response("Unauthorized", { status: 401 });
