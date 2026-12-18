@@ -1,0 +1,80 @@
+# tome-gifts
+
+One-claim pages for the Tome Sports Issue 100 countdown gifts (Issues 91–100, Dec 20–29, 2026).
+
+NBA Top Shot no longer makes gift links, only direct gifts. So each hidden Moment in an
+issue links to this Worker instead. The first subscriber to submit their Top Shot username
+claims that Moment; everyone after sees "already claimed". David gets the username and
+gifts the Moment by hand on Top Shot.
+
+Live at `https://tome-gifts.tomecollective.workers.dev` once deployed.
+
+## What a reader sees
+
+1. They click the gift line in their Tome Sports email. The link carries Beehiiv's
+   `{{api_subscription_id}}` merge tag, so the Worker knows which subscriber clicked.
+2. The Worker checks that subscription is active on the publication (any tier).
+3. They type their Top Shot username twice and press **Claim this Moment**.
+4. The first claim wins (D1 primary key). Later visitors see when it was claimed, never who.
+
+Only the Top Shot username is collected. No address, ID number or email.
+
+Copy stays OBA-safe: "A free thank-you gift for Tome Sports readers. No purchase needed.
+The gifts have nothing to do with our leans or results." Readers "find" and "claim", never "win".
+No dollar values anywhere.
+
+## Rules the Worker enforces
+
+- **One claim per Moment**, atomic, even with several readers at once.
+- **Subscribers only**: the `sid` must be an active Beehiiv subscription. A link opened
+  from the web version, a test send with an unrendered merge tag, or no `sid` gets
+  "open this from your email" plus the subscribe link.
+- **One Moment per reader per issue** (`LIMIT_SCOPE = "issue"`), checked by subscription id
+  and by username. Set `LIMIT_SCOPE` to `run` for one per reader across the countdown, or
+  `none` for no limit. The `TEST` Moment never counts.
+- **Opens at 12:00 a.m. Central** on its issue date (see `moments.js`); before that the
+  link says "opens with Issue N on …". Links stop working after `GIFTS_CLOSE_DATE`.
+- A forwarded email carries the original reader's `sid`, so whoever opens it claims in
+  that reader's name and uses up that reader's limit.
+
+## Claim links
+
+```
+https://tome-gifts.tomecollective.workers.dev/g/<moment>-<token>?sid={{api_subscription_id}}
+```
+
+`<moment>` is e.g. `91-a`; `<token>` is 12 hex characters derived from `GIFTS_LINK_SECRET`,
+so links can't be guessed from this public repo. The admin page lists every full link,
+ready to paste into the email-only gift block. Changing `GIFTS_LINK_SECRET` changes every link.
+
+## How David hears about claims
+
+- **Discord** (optional `GIFTS_DISCORD_WEBHOOK_URL`): one message per claim with the issue,
+  Moment, Top Shot username and time. No subscriber id goes to Discord.
+- **Admin page**: `/admin?token=<GIFTS_ADMIN_TOKEN>` shows all 26 Moments with status
+  (open, claimed, gifted), username, time, subscriber id, the email link, and buttons
+  **Mark gifted**, **Undo gifted** and **Reopen** (removes the claim so the link works again).
+  `/admin/claims.json?token=…` gives the same as JSON.
+- **D1**: table `gift_claims` in `tome-routine-data`, readable by Claude routines.
+
+## Setup (PowerShell)
+
+From this folder, after the PR is merged:
+
+```powershell
+npx wrangler d1 execute tome-routine-data --remote --file=migrations/0001_gift_claims.sql
+# then set the secrets listed in wrangler.toml and run:
+npx wrangler deploy
+```
+
+`GIFT_LABELS` is an optional JSON secret mapping Moment ids to player names
+(`{"91-A":"Breanna Stewart", ...}`). Names show only after a reader claims, in the Discord
+alert and on the admin page, so the reveal in each issue stays a surprise. They are kept out
+of this public repo.
+
+## Testing
+
+Open the `TEST` link from a test email (or with your own subscription id as `sid`), claim it,
+check Discord and the admin page, then press **Reopen** on `TEST`. Beehiiv test sends may not
+fill `{{api_subscription_id}}`; if the page says "open this from your email", paste your own
+subscription id (Beehiiv > Subscribers > you, the `sub_…` id) after `?sid=`.
