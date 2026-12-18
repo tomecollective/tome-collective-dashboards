@@ -1,0 +1,41 @@
+name = "tome-gifts"
+main = "worker.js"
+compatibility_date = "2026-08-08"
+
+# One-claim pages for the Tome Sports Issue 100 countdown gifts (Issues 91-100,
+# Dec 20-29, 2026). Top Shot dropped gift links, so each hidden Moment links here;
+# the first subscriber to submit a Top Shot username claims it and David gifts it by hand.
+# Deployed at https://tome-gifts.tomecollective.workers.dev
+# See README.md in this folder for setup, links and the admin page.
+
+# Claims live in the shared routine D1 so scheduled Claude routines can read them.
+# Tables: migrations/0001_gift_claims.sql (CREATE IF NOT EXISTS, safe to re-run).
+[[d1_databases]]
+binding = "GIFTS_DB"
+database_name = "tome-routine-data"
+database_id = "d38e62ae-d35e-4366-9fc1-bfbb4473bc92"
+
+[vars]
+BEEHIIV_PUBLICATION_ID = "pub_3f3593ed-21b9-42c1-8c63-8cb53bc93b56"
+# issue = one Moment per reader per issue; run = one per reader for the whole countdown; none = no limit
+LIMIT_SCOPE = "issue"
+SUBSCRIBE_URL = "https://read.tomecollective.com/subscribe"
+# Last day (Central) a claim link works.
+GIFTS_CLOSE_DATE = "2027-01-31"
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+# Per-IP rate limit (namespace_id must be unique per Worker: 1001-1004 taken).
+[[ratelimits]]
+name = "PUBLIC_RATE_LIMITER"
+namespace_id = "1005"
+simple = { limit = 30, period = 60 }
+
+# Secrets (never committed):
+#   wrangler secret put BEEHIIV_API_KEY            (Beehiiv API key; only used to look up one subscription)
+#   wrangler secret put GIFTS_LINK_SECRET          (random; changing it changes every claim link)
+#   wrangler secret put GIFTS_ADMIN_TOKEN          (random; opens /admin)
+#   wrangler secret put GIFTS_DISCORD_WEBHOOK_URL  (optional; private channel for claim alerts)
+#   wrangler secret put GIFT_LABELS                (optional JSON of player names per Moment id)

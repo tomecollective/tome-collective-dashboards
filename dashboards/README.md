@@ -4,6 +4,9 @@ Dashboard names start with their tier and a dot separator: **Tome Edge · [Produ
 
 - **`fastbreak/`** — **Tome Analytics: Fast Break**. NBA Top Shot Fast Break dashboard and
   lineup optimizer. Tome Edge tier. Not yet built.
+- **`gifts/`** — `tome-gifts` Worker: one-claim pages for the Tome Sports Issue 100
+  countdown gifts (Dec 20–29, 2026). First subscriber to submit a Top Shot username claims
+  each Moment; David is alerted and gifts it by hand. See `gifts/README.md`.
 - **`tcg/`** — Multiple products live under this folder:
   - **Tome Vault: Raw & Graded** — Pokemon/Lorcana/One Piece raw and PSA 7-10 price reference.
     Tome Vault tier. Live in the tome-intelligence repo, data from `tome-proxy/`.
