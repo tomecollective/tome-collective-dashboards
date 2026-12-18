@@ -217,7 +217,7 @@ function claimForm(m, env, slug, sid, error, uname = '') {
   return page('Claim a Top Shot Moment', `<div class="card">
 <p class="kicker">${esc(issueKicker(m))}</p>
 <h1>You found a ${esc(describe(m, env, false))}</h1>
-<p>Enter your NBA Top Shot username and it's yours. David sends the Moment to that username on Top Shot by hand.</p>
+<p>Enter your NBA Top Shot username and it's yours. Witty sends the Moment to that username on Top Shot by hand.</p>
 ${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form method="post" action="/g/${esc(slug)}">
 <input type="hidden" name="sid" value="${esc(sid)}">
@@ -312,7 +312,7 @@ async function handleClaimPost(request, env, ctx, slug, url) {
   await logAction(env, m.id, 'claimed', uname);
   ctx.waitUntil(notify(env, m, claim, url.origin));
   return messageCard(issueKicker(m), 'It\'s yours',
-    `<p>You claimed the ${esc(describe(m, env, true))}. David will send it on Top Shot to <strong>${esc(uname)}</strong>. Gifts go out by hand, so give it a little time to arrive.</p>` +
+    `<p>You claimed the ${esc(describe(m, env, true))}. Witty will send it on Top Shot to <strong>${esc(uname)}</strong>. Gifts go out by hand, so give it a little time to arrive.</p>` +
     '<p class="muted">Thanks for reading Tome Sports.</p>');
 }
 
