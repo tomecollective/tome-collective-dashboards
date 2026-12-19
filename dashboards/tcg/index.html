@@ -581,7 +581,7 @@ type: "line",
 data: {
 labels: filtered.map(p => p.date),
 datasets: [{
-label: "Tome Analytics: Pokemon Chase Modern EN 50 — Value ($)",
+label: "Tome Analytics: Pokemon Chase Modern EN 50 — Index (points)",
 data: filtered.map(p => p.total),
 borderColor: "#d4a72c",
 backgroundColor: "rgba(212, 167, 44, 0.15)",
@@ -671,7 +671,7 @@ function updateTimeframeAvailability() {
 function updateChartCaption() {
   const captionEl = document.getElementById("chart-caption");
   if (!indexHistory.length) {
-    captionEl.textContent = "";
+    captionEl.textContent = "The index trend isn't available right now. Reload the page in a few minutes.";
     return;
   }
   const span = historySpanDays();
@@ -835,45 +835,19 @@ row.innerHTML = `<td>${card.name}</td><td>${card.set}</td><td>${card.rarity}</td
 tbody.appendChild(row);
 });
 
-// Build index-value-over-time by summing each card's daily history on
-// matching dates. Once the real JustTCG history feed is wired into the
-// Worker (see worker/index.js), every card's `history` array will be
-// populated server-side and this just works without further changes.
-// Carry-forward: if a card has no point for a given day (its refresh failed
-// that day -- e.g. a JustTCG outage -- or its batch hasn't landed yet), use
-// that card's last known price instead of dropping the whole day. The Worker
-// does the same ("kept their last known price"), so this keeps the trend line
-// moving instead of freezing, and a mid-refresh read never shows a false crash.
-// A day only counts once every index card has SOME price at or before it.
-// A holding with no history at all (unresolved at JustTCG) is left out of
-// the trend line rather than blanking it; the Worker reports such cards in
-// /api/refresh-status.unresolved so they get pinned.
-// THE SERVER OWNS THE SERIES NOW. The Worker publishes a chain-linked,
-// equal-weighted, trimmed-mean index (see worker/index-math.js). Recomputing a
-// price sum here would draw a different line than the public teaser draws for
-// the same day -- the kind of quiet disagreement nobody notices until a reader
-// screenshots both. The sum below survives only as a fallback for a payload old
-// enough to predate the rewrite.
+// THE SERVER OWNS THE SERIES. The Worker publishes a chain-linked,
+// equal-weighted, trimmed-mean index in points (worker/index-math.js): every
+// card counts equally and the five biggest gains and five biggest falls sit
+// out each day, so one or two cards can't swing it.
+// There used to be a fallback here that summed the holdings' dollar prices
+// when the payload had no indexHistory. That fallback is what drew the
+// "big swing" charts (Latias & Latios GX alone moved it ~$300 on Dec 9) for
+// signed-in readers until Dec 14. It is gone on purpose: a missing series now
+// shows an honest "trend unavailable" note instead of a different index.
 if (Array.isArray(data.indexHistory) && data.indexHistory.length) {
 indexHistory = data.indexHistory.map(p => ({ date: p.date, total: p.total !== undefined ? p.total : p.level }));
 } else {
-const seriesCards = indexCards.filter(card => (card.history || []).some(p => typeof p.price === "number"));
-const cardPrices = seriesCards.map(card => {
-const m = {};
-(card.history || []).forEach(p => { m[p.date] = p.price; });
-return m;
-});
-const allDates = [...new Set(cardPrices.flatMap(m => Object.keys(m)))].sort();
-const lastKnown = new Array(seriesCards.length).fill(null);
 indexHistory = [];
-allDates.forEach(date => {
-let total = 0, complete = true;
-cardPrices.forEach((m, i) => {
-if (m[date] !== undefined) lastKnown[i] = m[date];
-if (lastKnown[i] === null) complete = false; else total += lastKnown[i];
-});
-if (complete) indexHistory.push({ date, total });
-});
 }
 
 renderHealth(data);
@@ -983,6 +957,17 @@ async function loadHistory() {
       </div>`;
   }).join("");
 }
+
+// A tab left open keeps whatever it fetched when it loaded, so a page opened
+// days ago still shows that day's numbers. When the tab comes back into view
+// and its data is more than six hours old, reload it.
+const PAGE_LOADED_AT = Date.now();
+const STALE_TAB_MS = 6 * 60 * 60 * 1000;
+document.addEventListener("visibilitychange", () => {
+if (document.visibilityState === "visible" && Date.now() - PAGE_LOADED_AT > STALE_TAB_MS) {
+location.reload();
+}
+});
 
 loadIndex().catch(err => {
 document.body.innerHTML += "<p style='color:#c0392b'>Failed to load index data: " + err.message + "</p>";
