@@ -160,8 +160,17 @@ async function fetchMarket(env, league, date) {
   const key = `market:${league}:${date}`;
   const cached = await env.LINES_KV.get(key, "json");
   if (cached && (cached.all_final || Date.now() - new Date(cached.fetched_at).getTime() < 10 * 60e3)) return cached;
-  const [spreads, totals] = await Promise.all([sbrRows(league, date, "spreads"), sbrRows(league, date, "totals")]);
-  const games = marketGames(spreads, totals);
+  let spreads = [], totals = [], sbrError = null;
+  try { [spreads, totals] = await Promise.all([sbrRows(league, date, "spreads"), sbrRows(league, date, "totals")]); }
+  catch (e) { if (league !== "nfl") throw e; sbrError = e; }
+  let games = marketGames(spreads, totals);
+  // NFL: sportsbookreview's week page can leave a game day out (Saturday Dec 19, 2026 had only Thursday's game on it).
+  // Fill any matchup it lacks, and any final score it hasn't posted, from ESPN's scoreboard (DraftKings odds, finals).
+  if (league === "nfl") {
+    const espn = (await espnNflGames(`dates=${date.replace(/-/g, "")}`)).filter((g) => etDate(g.start) === date);
+    games = mergeEspn(games, espn);
+    if (sbrError && !games.length) throw sbrError;
+  }
   const rec = { league, date, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
   await env.LINES_KV.put(key, JSON.stringify(rec));
   return rec;
@@ -208,7 +217,10 @@ async function nflWeekRecord(env, week) {
   // any date inside the week selects the week page
   const anyDate = new Date(new Date(NFL_WEEK1_TUESDAY + "T00:00:00Z").getTime() + ((week - 1) * 7 + 2) * 864e5).toISOString().slice(0, 10);
   const [spreads, totals] = await Promise.all([sbrRows("nfl", anyDate, "spreads", true), sbrRows("nfl", anyDate, "totals", true)]);
-  const games = marketGames(spreads, totals).filter((g) => g.start);
+  // ESPN fills any game (or final score) the sportsbookreview week page leaves out, so those results still reach the ratings.
+  const post = week > NFL_REG_WEEKS;
+  const espn = await espnNflGames(`seasontype=${post ? 3 : 2}&week=${post ? week - NFL_REG_WEEKS : week}&dates=${NFL_WEEK1_TUESDAY.slice(0, 4)}`);
+  const games = mergeEspn(marketGames(spreads, totals), espn).filter((g) => g.start);
   const rec = { week, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
   await env.LINES_KV.put(key, JSON.stringify(rec));
   // keep the per-day market records (trends, grading) in step, without overwriting a day that is already all final
@@ -240,6 +252,50 @@ async function nflSeasonFinals(env, asofDate) {
   if (missing) throw new Error(`NFL season still loading from sportsbookreview: ${last - missing} of ${last} weeks read; the next run continues`);
   Object.defineProperty(out, "noScore", { value: noScore, enumerable: false });
   return out;
+}
+// ---------- NFL FALLBACK: ESPN SCOREBOARD ----------
+// ESPN's public scoreboard carries every NFL game with DraftKings' opening and current spread and total, and the final
+// score. It only fills gaps: a matchup sportsbookreview doesn't list, or a final score it hasn't posted. A game it adds
+// is shaped like a marketGames row (home spread convention, book "draftkings"), with no public percentages.
+const ESPN_NFL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard";
+function espnNum(v) { if (v == null || v === "") return null; const n = parseFloat(String(v).replace(/^[ou]/i, "")); return Number.isFinite(n) ? n : null; }
+function espnGame(ev) {
+  const c = ev?.competitions?.[0]; if (!c) return null;
+  const home = (c.competitors || []).find((x) => x.homeAway === "home"), away = (c.competitors || []).find((x) => x.homeAway === "away");
+  const start = c.date || ev.date;
+  if (!home?.team || !away?.team || !start) return null;
+  const o = (c.odds || []).find((x) => /draft\s*kings/i.test(x?.provider?.name || "")) || null;
+  const st = c.status?.type || ev.status?.type || {};
+  const hs = espnNum(home.score?.value ?? home.score), vs = espnNum(away.score?.value ?? away.score);
+  const ageH = (Date.now() - new Date(start).getTime()) / 36e5;
+  const finished = !!st.completed && hs != null && vs != null;
+  const hName = home.team.displayName || home.team.name, aName = away.team.displayName || away.team.name;
+  return {
+    sbr_id: `espn:${ev.id}`, source: "espn", start, home: hName, away: aName, home_nick: nick(hName), away_nick: nick(aName),
+    home_score: finished ? hs : null, away_score: finished ? vs : null, final: finished, settled: finished || ageH > 24,
+    spread_home: { open: o ? espnNum(o.pointSpread?.home?.open?.line) : null, close: o ? (espnNum(o.pointSpread?.home?.close?.line) ?? espnNum(o.spread)) : null, book: o ? "draftkings" : "none" },
+    total: { open: o ? espnNum(o.total?.over?.open?.line) : null, close: o ? (espnNum(o.total?.over?.close?.line) ?? espnNum(o.overUnder)) : null, book: o ? "draftkings" : "none" },
+    public: { home_spread_pct: null, over_pct: null },
+  };
+}
+async function espnNflGames(query) {
+  try {
+    const res = await fetch(`${ESPN_NFL}?${query}`, { headers: { "User-Agent": SBR_UA, Accept: "application/json" } });
+    if (!res.ok) return [];
+    const body = await res.json();
+    return (body.events || []).map(espnGame).filter(Boolean);
+  } catch (e) { return []; } // ESPN is a fallback: a failure leaves sportsbookreview's rows as they were
+}
+// Add ESPN games sportsbookreview lacks, and copy ESPN's final score onto a sportsbookreview game that has none yet.
+function mergeEspn(base, espn) {
+  const key = (g) => `${g.away_nick}@${g.home_nick}`;
+  const byKey = Object.fromEntries(espn.map((g) => [key(g), g]));
+  for (const g of base) {
+    const e = byKey[key(g)];
+    if (e && e.final && !g.final) Object.assign(g, { home_score: e.home_score, away_score: e.away_score, final: true, settled: true });
+  }
+  const have = new Set(base.map(key));
+  return base.concat(espn.filter((g) => !have.has(key(g)) && g.spread_home.close != null));
 }
 // The day's NFL slate, from that day's sportsbookreview page.
 async function nflSlate(env, date) {
@@ -452,7 +508,7 @@ async function handleProjection(url, env) {
     const p = project(league, c, ratings, g, adjust, isPostseason(g));
     const hn = nick(g.home_team?.full_name || g.home_team?.name), vn = nick(g.visitor_team?.full_name || g.visitor_team?.name);
     const m = mktByNick[`${vn}@${hn}`] || null;
-    const market = byId[String(g.id)] || (m && m.spread_home.close != null ? { spread_home: m.spread_home.close, total: m.total.close, source: `sbr:${m.spread_home.book}` } : null);
+    const market = byId[String(g.id)] || (m && m.spread_home.close != null ? { spread_home: m.spread_home.close, total: m.total.close, source: `${m.source === "espn" ? "espn" : "sbr"}:${m.spread_home.book}` } : null);
     const L = lean(p, market, c);
     const card = m ? {
       line: { spread_home_open: m.spread_home.open, spread_home_now: m.spread_home.close, total_open: m.total.open, total_now: m.total.close, book: m.spread_home.book,
@@ -655,6 +711,17 @@ async function runIngest(env, hours = 48, limit = 12) {
     await placeCards(env, league, etDate(new Date(post.publish_date * 1000).toISOString()), cards);
     for (const c of cards) {
       const dup = existing[league].find((p) => (p.date === c.date && p.home === c.home && p.away === c.away) || p.game_id === `${c.date}-${c.away}-${c.home}`);
+      // A card first logged on an assumed date (its game wasn't on the market page yet) moves to its real date once the
+      // page has it, instead of being logged a second time. Same post, same teams: the printed lean is not touched.
+      const loose = !dup && !c.date_unplaced && existing[league].find((p) => p.source === "ingest" && p.source_post_id === post.id
+        && p.home === c.home && p.away === c.away && String(p.note || "").startsWith("date assumed"));
+      if (loose) {
+        const oldId = loose.game_id;
+        Object.assign(loose, { game_id: `${c.date}-${c.away}-${c.home}`, date: c.date, note: null });
+        await env.LINES_KV.put(`pick:${league}:${loose.game_id}`, JSON.stringify(loose));
+        await env.LINES_KV.delete(`pick:${league}:${oldId}`);
+        entry.already.push(`${c.away}@${c.home} (date -> ${c.date})`); run.already++; continue;
+      }
       if (dup) {
         // Never rewrite a lean, but an ingest-sourced card may have been logged before the free render was readable.
         const acc = freeKeys.has(`${c.away}@${c.home}`) ? "free" : "intel";
