@@ -103,39 +103,59 @@ def rows(d, y, items, status=None):
             else:
                 d.rectangle([x0, y + 6, x1, y + 38], outline=GREEN, width=2); col = GREEN
             text(d, x0 + 14, y + 11, lab, f, col, lh=22, ls=0.08)
-        y += 56
+        y += 52
     return y
 
+TIERS = {91: 'C', 92: 'C', 93: 'C', 94: 'C', 95: 'RD', 96: 'RD', 97: 'RD', 98: 'R', 99: 'R', 100: 'R'}
+
+def bar(d, y, issue):
+    gap = 10; bw = (W - 2 * PAD - gap * 9) / 10; bh = 74
+    for i in range(10):
+        num = 91 + i
+        x0 = PAD + i * (bw + gap)
+        if num == issue:
+            d.rectangle([x0, y, x0 + bw, y + bh], fill=GREEN); fc, tc = '#ffffff', '#cfe8dd'
+        elif num < issue:
+            d.rectangle([x0, y, x0 + bw, y + bh], fill='#e7e7dc'); fc, tc = '#8a8a84', '#8a8a84'
+        else:
+            d.rectangle([x0, y, x0 + bw, y + bh], outline='#c9c9bd', width=2); fc, tc = INK, '#8a8a84'
+        f1 = F('eb', 700, 30)
+        text(d, x0 + (bw - tw(str(num), f1)) / 2, y + 8, str(num), f1, fc, lh=36)
+        f2 = F('ss', 600, 15)
+        text(d, x0 + (bw - tw(TIERS[num], f2, 0.06)) / 2, y + 46, TIERS[num], f2, tc, lh=20, ls=0.06)
+    y += bh + 10
+    text(d, PAD, y, 'C = Common   ·   RD = Rookie Debut   ·   R = Rare', F('ss', 400, 17), '#8a8a84', lh=22)
+    return y + 22
+
 def card(out, n, issue, date, status, today, nxt):
-    
     k = sum(1 for s in status if s == 'c'); tot = len(today)
     img, d = new(CREAM)
     brand(img, d, GREEN)
-    y = PAD + 64 + 30
-    text(d, PAD, y, 'TOME SPORTS · COUNTDOWN TO ISSUE 100', F('ss', 600, 21), GOLDD, lh=28, ls=0.06)
-    y += 40
-    nw = text(d, PAD - 6, y - 14, str(n), F('eb', 700, 190), GREEN, lh=200)
-    hx = PAD + nw + 34
-    text(d, hx, y + 24, f'ISSUE {issue}  ·  {date.upper()}', F('ss', 700, 19), '#8a8a84', lh=26, ls=0.06)
+    y = PAD + 64 + 26
+    text(d, PAD, y, 'Countdown to Issue 100', F('eb', 700, 66), GREEN, lh=72)
+    y += 72 + 2
+    text(d, PAD, y, f'TOME SPORTS  ·  ISSUE {issue}  ·  {date.upper()}', F('ss', 700, 19), GOLDD, lh=26, ls=0.06)
+    y += 26 + 18
+    y = bar(d, y, issue)
+    y += 20
     head = (f'All {WORD[tot].lower()} Issue {issue} Moments are claimed.' if k == tot else
             f'{k} of {tot} Issue {issue} Moments are claimed.' if k else f'No Issue {issue} Moments claimed yet.')
-    para(d, hx, y + 60, head, F('eb', 700, 44), INK, W - PAD - hx, 50)
-    y += 210
+    text(d, PAD, y, head, F('eb', 700, 38), INK, lh=44)
+    y += 44 + 14
     text(d, PAD, y, f"TODAY'S ISSUE {issue}", F('ss', 600, 17), '#8a8a84', lh=22, ls=0.08)
-    y += 30; d.rectangle([PAD, y, W - PAD, y + 1], fill='#d8d8cf'); y += 12
+    y += 28; d.rectangle([PAD, y, W - PAD, y + 1], fill='#d8d8cf'); y += 10
     y = rows(d, y, today, status)
     if nxt:
-        y += 14
+        y += 8
         text(d, PAD, y, f"HIDDEN IN TOMORROW'S ISSUE {issue + 1}", F('ss', 600, 17), '#8a8a84', lh=22, ls=0.08)
-        y += 30; d.rectangle([PAD, y, W - PAD, y + 1], fill='#d8d8cf'); y += 12
+        y += 28; d.rectangle([PAD, y, W - PAD, y + 1], fill='#d8d8cf'); y += 10
         y = rows(d, y, nxt)
-    para(d, PAD, 930, 'In the email edition only, at 8am CT. Free newsletter, no purchase needed, one Moment per reader per issue. Nothing to do with our leans or results.',
-         F('ss', 400, 20), '#8a8a84', W - 2 * PAD, 28)
+    para(d, PAD, 940, 'In the email edition only, at 8am CT. Free newsletter, no purchase needed, one Moment per reader per issue. Nothing to do with our leans or results.',
+         F('ss', 400, 19), '#8a8a84', W - 2 * PAD, 26)
     d.rectangle([PAD, 1003, W - PAD, 1004], fill='#d8d8cf')
     text(d, PAD, 1021, '@tomecollective  ·  Subscribe free at read.tomecollective.com', F('ss', 400, 21), '#8a8a84', lh=28)
     save(img, out)
     print('bottom', y)
-
 
 if __name__ == '__main__':
     import json
