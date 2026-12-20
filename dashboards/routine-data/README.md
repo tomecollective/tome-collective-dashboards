@@ -81,3 +81,9 @@ SELECT worker, MAX(ran_at) AS last_run FROM mirror_runs GROUP BY worker;
 SELECT feed, league, MAX(for_date) AS newest, MAX(captured_at) AS captured FROM feed_snapshots GROUP BY feed, league;
 SELECT game, MAX(date) AS newest FROM tcg_prices GROUP BY game;
 ```
+
+## Weekly Chase chart
+
+`chase3/` holds the Saturday Chase chart's query, renderer, fonts and Tome Cards section template.
+Routine runs have no project folder, so the Saturday routine clones this public repo and runs it from
+there. See `chase3/CHASE-WEEKLY.md`.
