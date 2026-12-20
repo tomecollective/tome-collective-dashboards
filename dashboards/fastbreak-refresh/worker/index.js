@@ -37,7 +37,7 @@ import {
   getHistoricStatus,
 } from "./historic.js";
 import { normalizeName } from "../../shared/names.js";
-import { HISTORIC_AUTO_CRON, HISTORIC_RESULTS_PREFIX, runHistoricAutoTick, ingestContest, fetchSchedule, historicAutoStatus, syncRunSlates } from "./historic-auto.js";
+import { HISTORIC_AUTO_CRON, HISTORIC_RESULTS_PREFIX, runHistoricAutoTick, ingestContest, fetchSchedule, historicAutoStatus, syncRunSlates, runBackfillStep, backfillStatus } from "./historic-auto.js";
 import { dayTable, historicExport, historicResults, toCSV, exportMarkdown, HISTORIC_PRICE_HEADER, HISTORIC_TIER_HEADER } from "./exports.js";
 
 const BDL_ROOT = "https://api.balldontlie.io";
@@ -2506,6 +2506,7 @@ export default {
         };
       }
       const historicAuto = await historicAutoStatus(env).catch((err) => ({ error: err.message }));
+      historicAuto.backfill = await backfillStatus(env).catch((err) => ({ error: err.message }));
       return json({ ok: true, todayET: today, checkedAt: new Date(now).toISOString(), snapshotSchema: SNAPSHOT_SCHEMA, leagues, historicAuto });
     }
 
@@ -2946,6 +2947,11 @@ export default {
       try {
         const r = await runHistoricAutoTick(env, { validate: validateHistoricOptimizer });
         if (r.action !== "waiting") console.log("historic-auto:", JSON.stringify(r));
+        // Leftover ticks (nothing to load tonight) redo older games with exact Leverage Map points.
+        if (r.action === "idle" || r.action === "waiting") {
+          const b = await runBackfillStep(env, { validate: validateHistoricOptimizer });
+          if (b.action === "backfilled") console.log("historic-backfill:", JSON.stringify(b));
+        }
       } catch (err) {
         console.error("historic-auto tick failed:", err.message);
       }

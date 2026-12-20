@@ -155,7 +155,7 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   assert.deepEqual(r.unmatched, []);
   assert.equal(browserCalls.length, 1);
   assert.equal(browserCalls[0].action, "content");
-  assert.equal(browserCalls[0].opts.url, "https://nbatopshot.com/fastbreak?league=simulation&contest=run-fb-historic-2026-11-16-v2-d2");
+  assert.equal(browserCalls[0].opts.url, "https://nbatopshot.com/fastbreak?league=simulation&tab=stats&contest=run-fb-historic-2026-11-16-v2-d2");
 
   const after = await get(env, "fastbreak:historic:optimizer");
   assert.equal(validate(after), null, "saved dataset passes the upload validator");
@@ -188,6 +188,23 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   assert.equal(again.skipped, "already in dataset");
   assert.equal(browserCalls.length, 1);
   assert.equal((await get(env, "fastbreak:historic:optimizer")).players.find((p) => p.n === "Tracy McGrady").g.length, 3);
+}
+
+// -- Leverage map points replace the turnover estimate ---------------------------------------
+{
+  const D = makeDataset();
+  // Real turnovers: Odom and McGrady score less than the rescore, Bogues (held) uses his exact points too.
+  const box = { ...BOX, fbp: [{ name: "Lamar Odom", pts: 32.5 }, { name: "Tracy McGrady", pts: 44 }, { name: "Muggsy Bogues", pts: 32 }] };
+  const r = A.applyBoxScores(D, { id: "c-exact", name: "exact" }, box);
+  assert.equal(r.exactPoints, 3);
+  assert.equal(r.estimatedPoints.length, 47, "everyone else falls back to the estimate");
+  assert.equal(D.players.find((p) => p.n === "Tracy McGrady").g.at(-1), 44, "exact score, not the 46.5 rescore");
+  assert.equal(D.players.find((p) => p.n === "Serge Ibaka").g.at(-1), 40, "no Leverage map entry keeps the rescore");
+  assert.deepEqual(D.pendingBoxScores.find((h) => h.n === "Muggsy Bogues").g, [32]);
+  const od = D.players.find((p) => p.n === "Lamar Odom");
+  if (od) assert.equal(od.g.at(-1), 32.5);
+  // The page script parses the Leverage map labels.
+  assert.ok(A.BOX_SCORE_PAGE_SCRIPT.includes("points? on "));
 }
 
 // -- Dry run previews without saving --------------------------------------------------------
@@ -309,6 +326,39 @@ new Function(A.BOX_SCORE_PAGE_SCRIPT);
   const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
   assert.ok(toml.includes(`"${A.HISTORIC_AUTO_CRON}"`), "cron string matches HISTORIC_AUTO_CRON");
   assert.match(toml, /\[browser\]\s*\nbinding = "BROWSER"/);
+}
+
+// -- Backfill swaps the estimate for exact points on games already loaded ----------------
+{
+  const D = makeDataset();
+  A.applyBoxScores(D, { id: "c-old", name: "old" }, BOX); // loaded the old way: all estimates
+  assert.equal(D.players.find((p) => p.n === "Tracy McGrady").g.at(-1), 46.5);
+  const claimed = {};
+  const r = A.applyBackfill(D, { ...BOX, fbp: [{ name: "Tracy McGrady", pts: 44 }, { name: "Serge Ibaka", pts: 41 }] }, claimed);
+  assert.deepEqual(r.fixed.sort(), ["Serge Ibaka", "Tracy McGrady"]);
+  assert.equal(D.players.find((p) => p.n === "Tracy McGrady").g.at(-1), 44);
+  assert.equal(D.players.find((p) => p.n === "Serge Ibaka").g.at(-1), 41);
+  assert.equal(D.players.find((p) => p.n === "Manu Ginóbili").g.at(-1), A.rescore(D.statCodes || ["PTS", "REB", "AST", "STL", "BLK", "3PM"], D.players.find((p) => p.n === "Manu Ginóbili").s.at(-1)), "no map entry keeps the estimate");
+  const again = A.applyBackfill(D, { ...BOX, fbp: [{ name: "Tracy McGrady", pts: 44 }] }, claimed);
+  assert.equal(again.fixed.length, 0, "a game is never claimed twice");
+
+  // Cron step: queues the loaded contests, fixes one per tick, reports status.
+  const env = { FASTBREAK_KV: makeKV(), BROWSER: { async quickAction() {
+    const b = { ...BOX, fbp: [{ name: "Tracy McGrady", pts: 44 }] };
+    return new Response(JSON.stringify({ success: true, result: `<script type="application/json" id="tome-historic-bs">${JSON.stringify(b)}</script>` }));
+  } } };
+  const D2 = makeDataset();
+  A.applyBoxScores(D2, { id: "c-old", name: "old" }, BOX);
+  await env.FASTBREAK_KV.put("fastbreak:historic:optimizer", JSON.stringify(D2));
+  const s1 = await A.runBackfillStep(env, { validate });
+  assert.equal(s1.action, "backfilled", JSON.stringify(s1));
+  assert.equal(s1.fixed, 1);
+  assert.equal((await get(env, "fastbreak:historic:optimizer")).players.find((p) => p.n === "Tracy McGrady").g.at(-1), 44);
+  const s2 = await A.runBackfillStep(env, { validate });
+  assert.equal(s2.action, "finished");
+  const st = await A.backfillStatus(env);
+  assert.equal(st.gamesFixed, 1);
+  assert.equal(st.contestsLeft, 0);
 }
 
 console.log("historic-auto: all checks passed");
