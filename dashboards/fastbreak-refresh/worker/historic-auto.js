@@ -600,3 +600,125 @@ export async function historicAutoStatus(env) {
     lastIngested: last ? { contest: last[0], name: last[1].name, appended: last[1].appended, held: last[1].held, unmatched: last[1].unmatched } : null,
   };
 }
+
+// -- Backfill: exact Leverage Map points for games already loaded ------------------
+//
+// Games loaded before the Leverage Map fix carry the 1.5 turnover estimate. The
+// backfill re-opens each loaded contest's page (newest first, one per cron tick,
+// at most 10 a UTC day to stay inside Browser Run's free minutes) and swaps the
+// estimate for the exact points. It matches a game by the player's stat line, so
+// it only ever changes the one game it read. It stops once every player with 10+
+// games has 10 exact ones, or after the newest 40 loaded contests. A player the
+// map lacks keeps 1.5.
+export const HISTORIC_BACKFILL_KEY = "fastbreak:historic:backfill";
+const BACKFILL_TARGET = 10;
+const BACKFILL_MAX_CONTESTS = 40;
+const BACKFILL_PER_UTC_DAY = 10;
+
+const sameLine = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => Number(x) === Number(b[i]));
+
+// Applies one contest's exact points to games already in the dataset. `claimed`
+// (player name -> indices) keeps two contests from claiming the same game.
+export function applyBackfill(dataset, box, claimed = {}) {
+  const D = dataset;
+  const codes = Array.isArray(D.statCodes) && D.statCodes.length ? D.statCodes : DEFAULT_CODES;
+  const exact = new Map();
+  for (const e of box.fbp || []) {
+    const k = normalizeName(e.name);
+    if (k && Number.isFinite(e.pts)) exact.set(k, e.pts);
+  }
+  const byName = new Map();
+  for (const p of D.players) {
+    const k = normalizeName(p.n);
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k).push(p);
+  }
+  const fixed = [];
+  const noMatch = [];
+  let noExact = 0;
+  for (const game of box.games || []) {
+    for (const team of game.teams || []) {
+      for (const r of team.rows || []) {
+        const key = normalizeName(r.name);
+        if (!exact.has(key)) { noExact++; continue; }
+        let cands = byName.get(key) || [];
+        if (cands.length > 1 && team.abbr) cands = cands.filter((p) => p.t === team.abbr);
+        const p = cands.length === 1 ? cands[0] : null;
+        if (!p || !Array.isArray(p.s)) { noMatch.push(r.name); continue; }
+        const line = codes.map((c) => statFor(c, r));
+        const est = rescore(codes, line);
+        const taken = new Set(claimed[p.n] || []);
+        let idx = -1;
+        for (let i = p.g.length - 1; i >= 0; i--) {
+          if (!taken.has(i) && sameLine(p.s[i], line) && Math.abs(p.g[i] - est) < 0.05) { idx = i; break; }
+        }
+        if (idx < 0) { noMatch.push(r.name); continue; }
+        p.g[idx] = exact.get(key);
+        (claimed[p.n] ||= []).push(idx);
+        fixed.push(p.n);
+      }
+    }
+  }
+  return { fixed, noMatch, noExact };
+}
+
+export async function runBackfillStep(env, { validate, now = Date.now() } = {}) {
+  let st = await loadJSON(env, HISTORIC_BACKFILL_KEY);
+  const D0 = await loadJSON(env, "fastbreak:historic:optimizer");
+  if (!D0) return { action: "no-dataset" };
+  if (!st) {
+    // First tick after deploy: queue the loaded contests, newest first.
+    st = { startedAt: new Date(now).toISOString(), queue: [...(D0.boxScoreContests || [])].reverse().slice(0, BACKFILL_MAX_CONTESTS), done: [], claimed: {}, counts: {}, days: {} };
+  }
+  if (st.finishedAt) return { action: "finished" };
+  const day = new Date(now).toISOString().slice(0, 10);
+  if ((st.days[day] || 0) >= BACKFILL_PER_UTC_DAY) return { action: "daily-limit" };
+  // Done when the queue is empty, or every player with 10+ loaded games already has 10 exact ones.
+  const everyoneHasTarget = () => D0.players.filter((p) => (p.g || []).length >= BACKFILL_TARGET).every((p) => (st.counts[p.n] || 0) >= BACKFILL_TARGET);
+  if (!st.queue.length || (st.done.length && everyoneHasTarget())) {
+    st.finishedAt = new Date(now).toISOString();
+    await saveJSON(env, HISTORIC_BACKFILL_KEY, st);
+    return { action: "finished" };
+  }
+  const id = st.queue[0];
+  st.days[day] = (st.days[day] || 0) + 1;
+  let entry;
+  try {
+    const box = await fetchBoxScores(env, id);
+    const D = await loadJSON(env, "fastbreak:historic:optimizer"); // fresh copy right before the change
+    const r = applyBackfill(D, box, st.claimed);
+    if (r.fixed.length) {
+      const problem = validate ? validate(D) : null;
+      if (problem) throw new Error(`dataset failed validation: ${problem}`);
+      await saveJSON(env, "fastbreak:historic:optimizer", D);
+    }
+    for (const n of r.fixed) st.counts[n] = (st.counts[n] || 0) + 1;
+    entry = { contest: id, at: new Date(now).toISOString(), fixed: r.fixed.length, noMatch: r.noMatch.slice(0, 20), noExact: r.noExact, mapPlayers: (box.fbp || []).length };
+    st.queue.shift();
+  } catch (err) {
+    entry = { contest: id, at: new Date(now).toISOString(), error: String(err.message || err).slice(0, 200) };
+    st.attempts = st.attempts || {};
+    st.attempts[id] = (st.attempts[id] || 0) + 1;
+    if (st.attempts[id] >= 2) st.queue.shift(); // keep the estimate for this one
+  }
+  st.done.push(entry);
+  st.done = st.done.slice(-60);
+  await saveJSON(env, HISTORIC_BACKFILL_KEY, st);
+  return { action: "backfilled", ...entry };
+}
+
+export async function backfillStatus(env) {
+  const st = await loadJSON(env, HISTORIC_BACKFILL_KEY);
+  if (!st) return { started: false };
+  const counts = Object.values(st.counts || {});
+  return {
+    started: true,
+    startedAt: st.startedAt,
+    finishedAt: st.finishedAt || null,
+    contestsDone: (st.done || []).length,
+    contestsLeft: (st.queue || []).length,
+    gamesFixed: counts.reduce((a, b) => a + b, 0),
+    playersWithTenExact: counts.filter((c) => c >= BACKFILL_TARGET).length,
+    last: (st.done || []).slice(-3),
+  };
+}

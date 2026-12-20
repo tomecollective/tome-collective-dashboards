@@ -328,4 +328,37 @@ new Function(A.BOX_SCORE_PAGE_SCRIPT);
   assert.match(toml, /\[browser\]\s*\nbinding = "BROWSER"/);
 }
 
+// -- Backfill swaps the estimate for exact points on games already loaded ----------------
+{
+  const D = makeDataset();
+  A.applyBoxScores(D, { id: "c-old", name: "old" }, BOX); // loaded the old way: all estimates
+  assert.equal(D.players.find((p) => p.n === "Tracy McGrady").g.at(-1), 46.5);
+  const claimed = {};
+  const r = A.applyBackfill(D, { ...BOX, fbp: [{ name: "Tracy McGrady", pts: 44 }, { name: "Serge Ibaka", pts: 41 }] }, claimed);
+  assert.deepEqual(r.fixed.sort(), ["Serge Ibaka", "Tracy McGrady"]);
+  assert.equal(D.players.find((p) => p.n === "Tracy McGrady").g.at(-1), 44);
+  assert.equal(D.players.find((p) => p.n === "Serge Ibaka").g.at(-1), 41);
+  assert.equal(D.players.find((p) => p.n === "Manu Ginóbili").g.at(-1), A.rescore(D.statCodes || ["PTS", "REB", "AST", "STL", "BLK", "3PM"], D.players.find((p) => p.n === "Manu Ginóbili").s.at(-1)), "no map entry keeps the estimate");
+  const again = A.applyBackfill(D, { ...BOX, fbp: [{ name: "Tracy McGrady", pts: 44 }] }, claimed);
+  assert.equal(again.fixed.length, 0, "a game is never claimed twice");
+
+  // Cron step: queues the loaded contests, fixes one per tick, reports status.
+  const env = { FASTBREAK_KV: makeKV(), BROWSER: { async quickAction() {
+    const b = { ...BOX, fbp: [{ name: "Tracy McGrady", pts: 44 }] };
+    return new Response(JSON.stringify({ success: true, result: `<script type="application/json" id="tome-historic-bs">${JSON.stringify(b)}</script>` }));
+  } } };
+  const D2 = makeDataset();
+  A.applyBoxScores(D2, { id: "c-old", name: "old" }, BOX);
+  await env.FASTBREAK_KV.put("fastbreak:historic:optimizer", JSON.stringify(D2));
+  const s1 = await A.runBackfillStep(env, { validate });
+  assert.equal(s1.action, "backfilled", JSON.stringify(s1));
+  assert.equal(s1.fixed, 1);
+  assert.equal((await get(env, "fastbreak:historic:optimizer")).players.find((p) => p.n === "Tracy McGrady").g.at(-1), 44);
+  const s2 = await A.runBackfillStep(env, { validate });
+  assert.equal(s2.action, "finished");
+  const st = await A.backfillStatus(env);
+  assert.equal(st.gamesFixed, 1);
+  assert.equal(st.contestsLeft, 0);
+}
+
 console.log("historic-auto: all checks passed");
