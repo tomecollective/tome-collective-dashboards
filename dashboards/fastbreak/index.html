@@ -89,11 +89,37 @@ h1,h2{font-family:var(--sans);font-weight:700;letter-spacing:-0.3px;margin:0;}
 
 /* -- table ------------------------------------------------------------ */
 .tbl-outer{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--r-lg);overflow:hidden;}
-.tbl-scroll{overflow-x:auto;}
-table { width: 100%; border-collapse: collapse; font-size:12.5px; min-width:820px; }
+/* Each table scrolls inside its own box that is never taller than the screen
+   (minus the 50px top bar), so the header row stays pinned at the top while you
+   scroll down and the left-right scroll bar always sits on screen at the box's
+   bottom. Short tables don't fill the box, so they look the same as before. */
+.tbl-scroll{overflow:auto;max-height:calc(100vh - 66px);max-height:calc(100dvh - 66px);-webkit-overflow-scrolling:touch;}
+/* separate (not collapse) so the borders of pinned cells move with them */
+table { width: 100%; border-collapse: separate; border-spacing:0; font-size:12.5px; min-width:820px; }
 thead tr{background:var(--surface2);}
 th, td { text-align: left; padding: 10px 12px; border-bottom: 0.5px solid var(--border); white-space: nowrap; }
-th { color: var(--text-3); text-transform: uppercase; font-size: 0.66rem; font-weight:700; letter-spacing: 0.05em; cursor: pointer; user-select: none; position:sticky; top:0; background:var(--surface2); }
+th { color: var(--text-3); text-transform: uppercase; font-size: 0.66rem; font-weight:700; letter-spacing: 0.05em; cursor: pointer; user-select: none; position:sticky; top:0; z-index:2; background:var(--surface2); }
+/* Pinned left columns: the player name on every table, plus the Skip box on
+   Historic's Today's slate. They stay put while the rest scrolls sideways. */
+#players-body td:first-child, #table-head th:first-child,
+#fd-players-body td:first-child, #fd-table-head th:first-child,
+#hx-slate-body td:nth-child(1), #hx-slate-head th:nth-child(1),
+#hx-slate-body td:nth-child(3), #hx-slate-head th:nth-child(3),
+#hx-players-body td:nth-child(2), #hx-players-head th:nth-child(2) { position:sticky; left:0; z-index:1; background-color:var(--surface); }
+#table-head th:first-child, #fd-table-head th:first-child, #hx-slate-head th:nth-child(1),
+#hx-slate-head th:nth-child(3), #hx-players-head th:nth-child(2) { z-index:3; background-color:var(--surface2); }
+/* Skip column is a fixed width so the player name can pin right beside it;
+   the # column between them slides under the name as you scroll. */
+#hx-slate-body td:nth-child(1), #hx-slate-head th:nth-child(1) { width:66px; min-width:66px; max-width:66px; text-align:center; padding-left:6px; padding-right:6px; }
+#hx-slate-body td:nth-child(3), #hx-slate-head th:nth-child(3) { left:66px; }
+/* a thin line on the pinned name's right edge, so scrolled numbers read as under it */
+#players-body td:first-child, #table-head th:first-child,
+#fd-players-body td:first-child, #fd-table-head th:first-child,
+#hx-slate-body td:nth-child(3), #hx-slate-head th:nth-child(3),
+#hx-players-body td:nth-child(2), #hx-players-head th:nth-child(2) { box-shadow: inset -1px 0 0 var(--border-str); }
+#players-body tr:hover td:first-child, #fd-players-body tr:hover td:first-child, #hx-slate-body tr:hover td:nth-child(1),
+#hx-slate-body tr:hover td:nth-child(3), #hx-players-body tr:hover td:nth-child(2) { background-color:var(--surface2); }
+#hx-slate-body tr.hx-pick-row td:nth-child(1), #hx-slate-body tr.hx-pick-row td:nth-child(3) { background-image:linear-gradient(rgba(15,163,119,0.14),rgba(15,163,119,0.14)); }
 th:hover { color: var(--text); }
 th.sorted-asc, th.sorted-desc{ color:var(--green-lt); }
 th.sorted-asc::after { content: " \25B2"; opacity:0.85; }
@@ -139,6 +165,10 @@ tr.row-out td:first-child { opacity: 0.7; }
 .pro-elig-bar button.active{background:var(--green);color:#fff;border-color:var(--green);}
 tr.row-inelig td{opacity:0.42;}
 tr.row-inelig td:first-child{opacity:0.75;}
+/* The pinned name cell must stay opaque (numbers scroll under it), so dim its
+   text instead of the whole cell on Out / ineligible rows. */
+#players-body tr.row-out td:first-child, #players-body tr.row-inelig td:first-child,
+#fd-players-body tr.row-out td:first-child, #fd-players-body tr.row-inelig td:first-child { opacity:1; color:var(--text-2); }
 .chip-inelig{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;font-size:0.6rem;font-weight:600;background:rgba(248,113,113,0.12);color:#f87171;border:0.5px solid rgba(248,113,113,0.35);white-space:nowrap;}
 .badge-tile .sub{font-size:0.62rem;color:var(--text-3);margin-top:3px;}
 .historic-lineup-bar{display:none;background:var(--surface);border:0.5px solid var(--border);border-radius:var(--r-lg);padding:10px 14px;margin-bottom:0.85rem;flex-wrap:wrap;gap:10px 16px;align-items:center;font-size:0.78rem;}
@@ -214,8 +244,17 @@ visually with the dashboard itself) ----------------------------------- */
   .run-days{max-width:100%;-webkit-overflow-scrolling:touch;}
   .run-day-btn{padding:11px 12px;font-size:0.78rem;min-height:44px;}
   .schedule-row{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;}
-  .tbl-scroll{margin:0 -12px;padding:0 12px;}
+  .tbl-scroll{margin:0 -12px;padding:0 12px;max-height:calc(100vh - 90px);max-height:calc(100dvh - 90px);}
   th,td{padding:8px 6px;}
+  /* keep the pinned name column narrow on phones: long names wrap to two lines
+     instead of pushing the numbers off screen */
+  #players-body td:first-child, #table-head th:first-child,
+  #fd-players-body td:first-child, #fd-table-head th:first-child,
+  #hx-slate-body td:nth-child(3), #hx-slate-head th:nth-child(3),
+  #hx-players-body td:nth-child(2), #hx-players-head th:nth-child(2) { white-space:normal; min-width:84px; max-width:118px; }
+  #hx-slate-body td:nth-child(1), #hx-slate-head th:nth-child(1) { width:48px; min-width:48px; max-width:48px; padding-left:4px; padding-right:4px; }
+  #hx-slate-head th:nth-child(1) .hx-help { display:none; }
+  #hx-slate-body td:nth-child(3), #hx-slate-head th:nth-child(3) { left:48px; }
   td{font-size:12px;}
   .fd-search{min-width:0;width:100%;}
   .fd-meta{margin-left:0;}
@@ -1479,11 +1518,11 @@ function hxRender() {
     const st = hx.sort.slate;
     const list = hxSlatePlayers().filter((p) => (p.n + " " + p.t).toLowerCase().includes(q)).sort(hxSorter(st));
     hx.shownSlate = list;
-    hxHead("hx-slate-head", [{ t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "RP", k: "rp", h: "rp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Obs. avg", k: "mean", h: "mean" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "Moment Low Ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }, { t: "Skip", h: "skip" }], st);
+    hxHead("hx-slate-head", [{ t: "Skip", h: "skip" }, { t: "#" }, { t: "Player", k: "n" }, { t: "Team", k: "t" }, { t: "RP", k: "rp", h: "rp" }, { t: "AVG", k: "avg", h: "avg" }, { t: "Blend", k: "blend", h: "blend" }, { t: "Pts/RP", k: "ppr", h: "ppr" }, { t: "Obs. avg", k: "mean", h: "mean" }, { t: "Last 10", k: "l10", h: "l10" }, { t: "Range", k: "floor", h: "range" }, { t: "Moment Low Ask", k: "ask", h: "ask" }, { t: "Discount", h: "disc" }], st);
     const shownPick = hx.result ? (hx.result.mine && hx.result.mine.best.length ? hx.result.mine : hx.result.plain) : null;
     const picks = shownPick ? new Set(shownPick.best.map((p) => p.n)) : new Set();
     document.getElementById("hx-slate-body").innerHTML = list.map((p, i) =>
-      `<tr class="${picks.has(p.n) ? "hx-pick-row" : ""}"><td>${i + 1}</td><td>${hxEsc(p.n)}</td><td>${hxEsc(p.t)}</td><td>${hxRpCell(p)}</td><td>${hxF1(p.avg)}</td><td><strong>${hxF1(p.blend)}</strong></td>${hxPPRCell(p)}<td>${hxF1(p.mean)}</td>${hxRangeCells(p)}${hxAskCell(p)}<td>${hxDiscButtons(p)}</td><td><input type="checkbox" data-hxex="${hxEsc(p.n)}"${hx.excluded.has(p.n) ? " checked" : ""}></td></tr>`).join("");
+      `<tr class="${picks.has(p.n) ? "hx-pick-row" : ""}"><td><input type="checkbox" data-hxex="${hxEsc(p.n)}"${hx.excluded.has(p.n) ? " checked" : ""}></td><td>${i + 1}</td><td>${hxEsc(p.n)}</td><td>${hxEsc(p.t)}</td><td>${hxRpCell(p)}</td><td>${hxF1(p.avg)}</td><td><strong>${hxF1(p.blend)}</strong></td>${hxPPRCell(p)}<td>${hxF1(p.mean)}</td>${hxRangeCells(p)}${hxAskCell(p)}<td>${hxDiscButtons(p)}</td></tr>`).join("");
     const r = document.getElementById("hx-result");
     if (hx.result) {
       // One card per lineup: no discount (full RP for everyone) and, if set, yours.
