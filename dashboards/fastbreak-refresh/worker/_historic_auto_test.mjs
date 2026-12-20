@@ -155,7 +155,7 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   assert.deepEqual(r.unmatched, []);
   assert.equal(browserCalls.length, 1);
   assert.equal(browserCalls[0].action, "content");
-  assert.equal(browserCalls[0].opts.url, "https://nbatopshot.com/fastbreak?league=simulation&contest=run-fb-historic-2026-11-16-v2-d2");
+  assert.equal(browserCalls[0].opts.url, "https://nbatopshot.com/fastbreak?league=simulation&tab=stats&contest=run-fb-historic-2026-11-16-v2-d2");
 
   const after = await get(env, "fastbreak:historic:optimizer");
   assert.equal(validate(after), null, "saved dataset passes the upload validator");
@@ -188,6 +188,23 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   assert.equal(again.skipped, "already in dataset");
   assert.equal(browserCalls.length, 1);
   assert.equal((await get(env, "fastbreak:historic:optimizer")).players.find((p) => p.n === "Tracy McGrady").g.length, 3);
+}
+
+// -- Leverage map points replace the turnover estimate ---------------------------------------
+{
+  const D = makeDataset();
+  // Real turnovers: Odom and McGrady score less than the rescore, Bogues (held) uses his exact points too.
+  const box = { ...BOX, fbp: [{ name: "Lamar Odom", pts: 32.5 }, { name: "Tracy McGrady", pts: 44 }, { name: "Muggsy Bogues", pts: 32 }] };
+  const r = A.applyBoxScores(D, { id: "c-exact", name: "exact" }, box);
+  assert.equal(r.exactPoints, 3);
+  assert.equal(r.estimatedPoints.length, 47, "everyone else falls back to the estimate");
+  assert.equal(D.players.find((p) => p.n === "Tracy McGrady").g.at(-1), 44, "exact score, not the 46.5 rescore");
+  assert.equal(D.players.find((p) => p.n === "Serge Ibaka").g.at(-1), 40, "no Leverage map entry keeps the rescore");
+  assert.deepEqual(D.pendingBoxScores.find((h) => h.n === "Muggsy Bogues").g, [32]);
+  const od = D.players.find((p) => p.n === "Lamar Odom");
+  if (od) assert.equal(od.g.at(-1), 32.5);
+  // The page script parses the Leverage map labels.
+  assert.ok(A.BOX_SCORE_PAGE_SCRIPT.includes("points? on "));
 }
 
 // -- Dry run previews without saving --------------------------------------------------------

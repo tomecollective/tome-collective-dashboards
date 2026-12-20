@@ -34,7 +34,9 @@ const MAX_AGE_AFTER_LOCK_MS = 36 * 3600 * 1000; // never chase a contest older t
 const RESULT_ID = "tome-historic-bs";
 
 // Same weights as dashboards/lines/build_historic_day.py (2026-27 scoring).
-// Turnovers are not in Top Shot's box score, so the 1.5 estimate stays.
+// Turnovers are not in Top Shot's box score, so rescore() estimates them as 1.5.
+// Since Dec 20, 2026 applyBoxScores uses the exact points from the Stats tab's
+// Leverage map instead, and falls back to rescore() only for a player it lacks.
 const W = { PTS: 1, REB: 1, AST: 2, STL: 3, BLK: 3, "3PM": 0.5, DD: 5, TD: 10 };
 const TOV_EST = 1.5;
 const DEFAULT_CODES = ["PTS", "REB", "AST", "STL", "BLK", "3PM"];
@@ -141,7 +143,24 @@ export const BOX_SCORE_PAGE_SCRIPT = `(async () => {
     el.textContent = JSON.stringify(out);
     document.body.appendChild(el);
   };
+  // Exact Fast Break points per player, from the Stats tab's Leverage map.
+  // Each dot is a button labelled "Dwight Howard, 42 points on 44% of lineups".
+  // These include real turnovers, which the box score does not show.
+  const readLeverage = async () => {
+    const re = /^(.+), (-?\\d+(?:\\.\\d+)?) points? on /;
+    let found = [];
+    for (let i = 0; i < 40 && !found.length; i++) {
+      found = [...document.querySelectorAll("button[aria-label]")]
+        .map((b) => (b.getAttribute("aria-label") || "").match(re))
+        .filter(Boolean)
+        .map((m) => ({ name: m[1].trim(), pts: Number(m[2]) }));
+      if (!found.length) await sleep(250);
+    }
+    return found;
+  };
   try {
+    try { out.fbp = await readLeverage(); } catch (e) { out.fbp = []; out.errors.push("leverage map: " + String(e && e.message || e)); }
+    if (!out.fbp.length) out.errors.push("leverage map: no player points found");
     let buttons = [];
     for (let i = 0; i < 60 && !buttons.length; i++) {
       buttons = [...document.querySelectorAll("button")].filter((b) => label(b) === "box score" && !b.closest("[role=dialog]"));
@@ -198,7 +217,8 @@ export const BOX_SCORE_PAGE_SCRIPT = `(async () => {
 })();`;
 
 export function contestPageUrl(contestId) {
-  return `${HISTORIC_PAGE}&contest=${encodeURIComponent(contestId)}`;
+  // tab=stats shows the Leverage map (exact points) as well as the box score buttons.
+  return `${HISTORIC_PAGE}&tab=stats&contest=${encodeURIComponent(contestId)}`;
 }
 
 export async function fetchBoxScores(env, contestId) {
@@ -272,6 +292,21 @@ export function applyBoxScores(dataset, contest, box) {
   const pending = Array.isArray(D.pendingBoxScores) ? D.pendingBoxScores : [];
   const held = [];
   const seen = new Set();
+  // Exact Fast Break points from the Leverage map, by player name. When a player has one,
+  // it replaces our box-score rescore (which can only estimate turnovers as 1.5).
+  const exact = new Map();
+  for (const e of box.fbp || []) {
+    const k = normalizeName(e.name);
+    if (k && Number.isFinite(e.pts)) exact.set(k, e.pts);
+  }
+  const estimated = [];
+  let exactUsed = 0;
+  const fbpFor = (name, line) => {
+    const k = normalizeName(name);
+    if (exact.has(k)) { exactUsed++; return exact.get(k); }
+    estimated.push(name);
+    return rescore(codes, line);
+  };
   let rows = 0;
   for (const game of box.games || []) {
     for (const team of game.teams || []) {
@@ -284,7 +319,7 @@ export function applyBoxScores(dataset, contest, box) {
           let h = pending.find((x) => normalizeName(x.n) === key && (!x.t || !team.abbr || x.t === team.abbr));
           if (!h) { h = { n: r.name, t: team.abbr || "", g: [], s: [] }; pending.push(h); }
           h.s.push(line);
-          h.g.push(rescore(codes, line));
+          h.g.push(fbpFor(r.name, line));
           lines.push({ n: r.name, t: team.abbr || "", fbp: h.g[h.g.length - 1], s: line, held: true });
           held.push(`${r.name} (${team.abbr || "?"})`);
           continue;
@@ -299,7 +334,7 @@ export function applyBoxScores(dataset, contest, box) {
         const line = codes.map((c) => statFor(c, r));
         if (!Array.isArray(p.s)) p.s = p.g.map(() => codes.map(() => 0)); // keep s aligned with g
         p.s.push(line);
-        p.g.push(rescore(codes, line));
+        p.g.push(fbpFor(r.name || p.n, line));
         lines.push({ n: p.n, t: p.t || team.abbr || "", fbp: p.g[p.g.length - 1], s: line });
         appended.push(p.n);
       }
@@ -309,7 +344,7 @@ export function applyBoxScores(dataset, contest, box) {
   D.boxScoreContests = [...(D.boxScoreContests || []), contest.id].slice(-120);
   D.boxScoresUpdated = contest.name;
   D.boxScoresUpdatedAt = new Date().toISOString();
-  return { rows, appended: appended.length, held, unmatched, lines };
+  return { rows, appended: appended.length, held, unmatched, lines, exactPoints: exactUsed, estimatedPoints: estimated };
 }
 
 // ET calendar date (YYYY-MM-DD) of a contest, from its lock (the last tip).
