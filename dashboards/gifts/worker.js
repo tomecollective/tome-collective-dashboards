@@ -29,7 +29,7 @@
 // Vars (wrangler.toml): BEEHIIV_PUBLICATION_ID, LIMIT_SCOPE (issue | run | none),
 //   SUBSCRIBE_URL, GIFTS_CLOSE_DATE, BEEHIIV_API_BASE (tests only).
 
-import { MOMENTS, DEFAULT_CLOSE_DATE } from './moments.js';
+import { MOMENTS, DEFAULT_CLOSE_DATE, CARRYOVER } from './moments.js';
 
 const TZ = 'America/Chicago';
 const SUB_ID_RE = /^sub_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,17 +63,36 @@ async function hmacHex(secret, msg) {
 }
 
 // Claim-link slug: "91-a-" + 12 hex chars of HMAC(GIFTS_LINK_SECRET, id).
+// A carryover link uses the id "R-91-A", so it gets its own token.
 async function slugFor(env, id) {
   return `${id.toLowerCase()}-${(await hmacHex(env.GIFTS_LINK_SECRET, `gift:${id}`)).slice(0, 12)}`;
+}
+const canCarry = m => !!m && CARRYOVER.fromIssues.includes(m.issue);
+// The Issue 100 view of an earlier Moment. id stays the original (it is the claim
+// row's key); linkId is what the link and its token are made from.
+function carryView(m) {
+  return { ...m, linkId: `R-${m.id}`, issue: CARRYOVER.issue, date: CARRYOVER.date, carry: true, fromIssue: m.issue };
 }
 async function momentForSlug(env, slug) {
   const s = String(slug || '').toLowerCase();
   const dash = s.lastIndexOf('-');
   if (dash < 1) return null;
-  const m = BY_ID.get(s.slice(0, dash).toUpperCase());
+  const idPart = s.slice(0, dash).toUpperCase();
+  if (idPart.startsWith('R-')) {
+    const base = BY_ID.get(idPart.slice(2));
+    if (!canCarry(base)) return null;
+    return secretEquals(await slugFor(env, idPart), s) ? carryView(base) : null;
+  }
+  const m = BY_ID.get(idPart);
   if (!m) return null;
   return secretEquals(await slugFor(env, m.id), s) ? m : null;
 }
+function carryCutoff(env) {
+  const t = Date.parse(String(env.GIFTS_CARRYOVER_CUTOFF || CARRYOVER.cutoff));
+  return Number.isFinite(t) ? t : Date.parse(CARRYOVER.cutoff);
+}
+// True when an earlier Moment's own link has closed because it moved to Issue 100.
+function movedAway(env, m, now) { return !m.carry && canCarry(m) && now >= carryCutoff(env); }
 
 // Midnight Central on a YYYY-MM-DD date. Dec/Jan are CST (UTC-6).
 function centralMidnightUtc(date) { return Date.parse(`${date}T06:00:00Z`); }
@@ -156,7 +175,7 @@ async function notify(env, m, claim, origin) {
   if (!env.GIFTS_DISCORD_WEBHOOK_URL) return false;
   const uname = claim.username.replace(/([_*~`|\\])/g, '\\$1');
   const content = [
-    `🎁 **${m.id === 'TEST' ? 'Test link' : `Issue ${m.issue} · ${m.id}`}** (${describe(m, env, true)}) was claimed by **${uname}** at ${fmtCentral(claim.claimed_at)}.`,
+    `🎁 **${m.id === 'TEST' ? 'Test link' : `Issue ${m.issue} · ${m.id}${m.carry ? ` (moved from Issue ${m.fromIssue})` : ''}`}** (${describe(m, env, true)}) was claimed by **${uname}** at ${fmtCentral(claim.claimed_at)}.`,
     `Gift it on Top Shot to that username, then mark it gifted on the claims page: ${origin}/admin`,
   ].join('\n');
   try {
@@ -243,7 +262,10 @@ async function gate(env, m, sid, now) {
   if (claim)
     return messageCard(issueKicker(m), 'Already claimed',
       `<p>Another reader claimed this ${esc(describe(m, env, false))} at ${esc(fmtCentral(claim.claimed_at))}.</p>` +
-      (m.issue && m.issue < 100 ? '<p>More Moments are hidden in the issues ahead, in new spots each day.</p>' : ''), 409);
+      (m.issue && m.issue < 100 && !movedAway(env, m, now) ? '<p>More Moments are hidden in the issues ahead, in new spots each day.</p>' : ''), 409);
+  if (movedAway(env, m, now))
+    return messageCard(issueKicker(m), 'This Moment moved to Issue 100',
+      `<p>Nobody claimed this ${esc(describe(m, env, false))} from Issue ${m.issue}, so it has a new hiding spot in Issue ${CARRYOVER.issue} on ${esc(fmtDay(CARRYOVER.date))}. This link no longer works. Look for it in that issue.</p>`, 410);
   const subId = normalizeSubId(sid);
   if (!subId)
     return messageCard(issueKicker(m), 'Open this from your email',
@@ -309,7 +331,7 @@ async function handleClaimPost(request, env, ctx, slug, url) {
     console.error('claim insert failed', e && e.message);
     return messageCard(issueKicker(m), 'Try again in a minute', '<p>Nothing was claimed. Please go back and try again.</p>', 503);
   }
-  await logAction(env, m.id, 'claimed', uname);
+  await logAction(env, m.id, 'claimed', m.carry ? `${uname} (via Issue ${m.issue} link)` : uname);
   ctx.waitUntil(notify(env, m, claim, url.origin));
   return messageCard(issueKicker(m), 'It\'s yours',
     `<p>You claimed the ${esc(describe(m, env, true))}. Witty will send it on Top Shot to <strong>${esc(uname)}</strong>. Gifts go out by hand, so give it a little time to arrive.</p>` +
@@ -324,12 +346,15 @@ async function adminRows(env, origin) {
   const claims = new Map((results || []).map(r => [r.moment_id, r]));
   const lab = labels(env);
   const rows = [];
+  const now = Date.now();
   for (const m of MOMENTS) {
     const c = claims.get(m.id) || null;
     rows.push({
       id: m.id, issue: m.issue, date: m.date, tier: m.tier, player: lab[m.id] || null,
       link: `${origin}/g/${await slugFor(env, m.id)}?sid={{api_subscription_id}}`,
-      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : 'open',
+      issue100_link: canCarry(m) ? `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` : null,
+      claimed_in_issue: c ? c.issue : null,
+      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : (movedAway(env, m, now) ? 'moved' : 'open'),
       username: c ? c.username : null, sub_id: c ? c.sub_id : null,
       claimed_at: c ? c.claimed_at : null, gifted_at: c ? c.gifted_at : null, notified: c ? !!c.notified : null,
     });
@@ -341,7 +366,8 @@ async function handleAdmin(request, env, url) {
   const token = url.searchParams.get('token') || '';
   if (!adminOk(env, token)) return messageCard('Tome Collective', 'Not found', '', 404);
   const rows = await adminRows(env, url.origin);
-  const claimed = rows.filter(r => r.status !== 'open' && r.id !== 'TEST').length;
+  const claimed = rows.filter(r => (r.status === 'claimed' || r.status === 'gifted') && r.id !== 'TEST').length;
+  const total = rows.filter(r => r.id !== 'TEST').length;
   const toGift = rows.filter(r => r.status === 'claimed' && r.id !== 'TEST').length;
   const btn = (r, action, label, alt) => `<form method="post" action="/admin/action">
 <input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="moment" value="${esc(r.id)}">
@@ -353,12 +379,17 @@ ${action === 'reopen' ? `onclick="return confirm('Reopen ${esc(r.id)}? The claim
 <td><span class="pill ${r.status}">${r.status}</span>${r.claimed_at ? `<br>${esc(fmtCentral(r.claimed_at))}` : ''}${r.notified === false ? '<br><span class="muted">no alert sent</span>' : ''}</td>
 <td>${r.username ? `<strong>${esc(r.username)}</strong><br><span class="muted">${esc(r.sub_id)}</span>` : ''}</td>
 <td>${r.status === 'claimed' ? btn(r, 'gifted', 'Mark gifted') : ''}${r.status === 'gifted' ? btn(r, 'ungifted', 'Undo gifted', true) : ''}
-${r.status !== 'open' ? ' ' + btn(r, 'reopen', 'Reopen', true) : ''}</td>
-<td><code>${esc(r.link)}</code></td></tr>`).join('');
+${(r.status === 'claimed' || r.status === 'gifted') ? ' ' + btn(r, 'reopen', 'Reopen', true) : ''}</td>
+<td><code>${esc(r.link)}</code>${r.issue100_link ? `<br><span class="muted">Issue ${CARRYOVER.issue} link if it moves:</span><br><code>${esc(r.issue100_link)}</code>` : ''}</td></tr>`).join('');
+  const carryList = rows.filter(r => r.issue100_link).map(r =>
+    `${r.id} | ${r.status} | ${r.issue100_link}`).join('\n');
   return page('Gift claims', `<p class="kicker">Issue 100 countdown</p><h1>Gift claims</h1>
-<p>${claimed} of 25 claimed · ${toGift} waiting for you to gift. The sub id lets you find a reader in Beehiiv if a username doesn't work.</p>
+<p>${claimed} of ${total} claimed · ${toGift} waiting for you to gift. The sub id lets you find a reader in Beehiiv if a username doesn't work.</p>
 <p class="muted">Each link already ends in Beehiiv's {{api_subscription_id}} merge tag, so paste it as is as the link on the matching gift line in the email-only block. TEST is always open: try it from a test email, then Reopen it.</p>
-<div style="overflow-x:auto"><table><tr><th>Moment</th><th>Tier</th><th>Status</th><th>Claimed by</th><th></th><th>Email link</th></tr>${tr}</table></div>`, 200);
+<div style="overflow-x:auto"><table><tr><th>Moment</th><th>Tier</th><th>Status</th><th>Claimed by</th><th></th><th>Email link</th></tr>${tr}</table></div>
+<h2 style="font-family:Georgia,serif;margin-top:28px">Issue ${CARRYOVER.issue} carryover links</h2>
+<p class="muted">Any Moment from Issues ${CARRYOVER.fromIssues[0]} to ${CARRYOVER.fromIssues[CARRYOVER.fromIssues.length - 1]} still open at ${esc(fmtCentral(new Date(carryCutoff(env)).toISOString()))} moves to Issue ${CARRYOVER.issue}: its old link closes then, and the link below opens with Issue ${CARRYOVER.issue}. Both share one claim, so a Moment can't be claimed twice. Copy this whole box into the chat once.</p>
+<textarea readonly style="width:100%;height:220px;font:11px monospace">${esc(carryList)}</textarea>`, 200);
 }
 
 async function handleAdminAction(request, env, url) {

@@ -37,6 +37,22 @@ No dollar values anywhere.
 - A forwarded email carries the original reader's `sid`, so whoever opens it claims in
   that reader's name and uses up that reader's limit.
 
+## Carryover into Issue 100
+
+Any Moment from Issues 91 to 99 that nobody has claimed by **9:00 p.m. Central on Monday,
+Dec 28** (`GIFTS_CARRYOVER_CUTOFF`) moves to Issue 100:
+
+- Its old link closes at the cutoff and says "This Moment moved to Issue 100".
+- A second link for the same Moment (`/g/r-91-a-<token>`, its own token) opens with Issue 100
+  at 12:00 a.m. Central on Dec 29.
+- Both links share one claim row keyed on the original id (`91-A`), so a Moment can never be
+  claimed twice. A Moment claimed through the old link before the cutoff shows "already
+  claimed" on its Issue 100 link, so only Moments still open at the cutoff go in Issue 100.
+- A carryover claim is stored with `issue = 100` and counts toward the Issue 100 limit
+  (one per reader per issue), so every Moment in Issue 100 goes to a different reader.
+- The admin page lists every Issue 100 carryover link at the bottom, in one box to copy.
+  Player names still come from `GIFT_LABELS` under the original id, so no secret changes.
+
 ## Claim links
 
 ```
@@ -51,7 +67,7 @@ ready to paste into the email-only gift block. Changing `GIFTS_LINK_SECRET` chan
 
 - **Discord** (optional `GIFTS_DISCORD_WEBHOOK_URL`): one message per claim with the issue,
   Moment, Top Shot username and time. No subscriber id goes to Discord.
-- **Admin page**: `/admin?token=<GIFTS_ADMIN_TOKEN>` shows all 26 Moments with status
+- **Admin page**: `/admin?token=<GIFTS_ADMIN_TOKEN>` shows all 26 Moments (plus the 22 Issue 100 carryover links) with status
   (open, claimed, gifted), username, time, subscriber id, the email link, and buttons
   **Mark gifted**, **Undo gifted** and **Reopen** (removes the claim so the link works again).
   `/admin/claims.json?token=…` gives the same as JSON.

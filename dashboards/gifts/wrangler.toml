@@ -22,6 +22,9 @@ LIMIT_SCOPE = "issue"
 SUBSCRIBE_URL = "https://read.tomecollective.com/subscribe"
 # Last day (Central) a claim link works.
 GIFTS_CLOSE_DATE = "2027-01-31"
+# Moments from Issues 91-99 still open at this time move to Issue 100 (old link closes,
+# the R- link opens with Issue 100). See CARRYOVER in moments.js.
+GIFTS_CARRYOVER_CUTOFF = "2026-12-28T21:00:00-06:00"
 
 [observability.logs]
 enabled = true
