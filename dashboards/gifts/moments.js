@@ -52,3 +52,18 @@ export const MOMENTS = [
 // until then, so late readers can still find them). Override with the
 // GIFTS_CLOSE_DATE var.
 export const DEFAULT_CLOSE_DATE = '2027-01-31';
+
+// Carryover (David, Dec 21): any Moment from Issues 91 to 99 that nobody has
+// claimed by the cutoff moves to Issue 100. Its old link stops working at the
+// cutoff ("moved to Issue 100") and a second link for the same Moment, with its
+// own token (id "R-91-A" and so on), opens with Issue 100. Both links share one
+// claim row, keyed on the original id, so a Moment can only ever be claimed once.
+// A carryover claim counts toward the Issue 100 limit (one per reader per issue),
+// so every Moment in Issue 100 still goes to a different reader.
+// Override the cutoff with the GIFTS_CARRYOVER_CUTOFF var (ISO time with offset).
+export const CARRYOVER = {
+  issue: 100,
+  date: '2026-12-29',
+  fromIssues: [91, 92, 93, 94, 95, 96, 97, 98, 99],
+  cutoff: '2026-12-28T21:00:00-06:00',   // 9:00 p.m. Central, Monday Dec 28
+};
