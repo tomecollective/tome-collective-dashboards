@@ -664,6 +664,9 @@ function leagueOfPost(post, cardsText) {
   for (const L of ["nfl", "nba", "wnba"]) if (ab.length && ab.every((a) => NICK[L][normAbbr(L, a)])) return L;
   return null;
 }
+const LEAN_TIER = String.raw`\(([A-Za-z -]+)\)`, LEAN_TEAM = String.raw`(?:Lean|LEAN)\s*:?\s*([A-Z]{2,4})\s*([+-]?\d+(?:\.\d+)?|PK|pk)\s*` + LEAN_TIER;
+const LEAN_FULL = new RegExp(LEAN_TEAM + String.raw`\s*·\s*(Over|Under|OVER|UNDER)\s*[↑↓]?\s*(\d+(?:\.\d+)?)\s*` + LEAN_TIER);
+const LEAN_SIDE = new RegExp(LEAN_TEAM + String.raw`(?!\s*,)`);
 // Every THE CARD block in a blob of web content -> {away, home, team, spread, side_tier, total_side, total, total_tier}.
 function parseCards(league, text) {
   const out = [], bad = [], pending = [];
@@ -673,8 +676,10 @@ function parseCards(league, text) {
     const g = part.match(/^THE CARD\s*·\s*([A-Z]{2,4})\s*(?:@|vs\.?)\s*([A-Z]{2,4})/i);
     const neutral = !!g && !/@/.test(g[0]);
     // Side lean with an optional total: "Lean MIA -1.5 (Toss-up)" or "Lean MIA -1.5 (Toss-up) · Under 242.5 (Lean)".
-    // The free-text "Lean Miami -1.5 (Toss-up)." sentence in the write-up never matches because it uses the full name.
-    const l = part.match(/Lean\s*:?\s*([A-Z]{2,4})\s*([+-]?\d+(?:\.\d+)?|PK)\s*\(([A-Za-z -]+)\)(?:\s*·\s*(Over|Under)\s*[↑↓]?\s*(\d+(?:\.\d+)?)\s*\(([A-Za-z -]+)\))?/i);
+    // Team codes are matched in capitals only, so the write-up's own sentence ("Lean Utah +8.5 (Toss-up), and lean the
+    // under ...") is not read as the row: "Utah" is short enough to pass for a code. The full row is looked for first, for
+    // names that are printed as codes ("Lean LA -4.5 (Lean), and ..."); a side-only row is never followed by a comma.
+    const l = part.match(LEAN_FULL) || part.match(LEAN_SIDE);
     if (!g || !l) { bad.push(part.slice(0, 90)); if (g) pending.push(`${normAbbr(league, g[1])}@${normAbbr(league, g[2])}`); continue; }
     const away = normAbbr(league, g[1]), home = normAbbr(league, g[2]), team = normAbbr(league, l[1]);
     const st = TIER_IN[l[3].trim().toLowerCase()], tt = l[4] ? TIER_IN[l[6].trim().toLowerCase()] : null;

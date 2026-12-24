@@ -92,7 +92,7 @@ sportsbookreview is read first (DraftKings' row). ESPN's public scoreboard, whic
 
 `market_source` says what you are looking at: `sbr:draftkings`, `espn:draftkings`, `...:saved` (kept from an earlier read; `card.line.as_of` has the time), or `sbr:<other book>` when neither source had DraftKings. Each D1 `mirror_runs` row lists `no_line`, the number of games without a DraftKings line, so a gap shows up there instead of passing silently.
 
-Offline check: `node dashboards/lines/market.test.mjs`.
+Offline check: `node dashboards/lines/market.test.mjs` and `node dashboards/lines/cards.test.mjs` (reading leans off the cards).
 
 ## Ingest: the ledger fills itself
 
