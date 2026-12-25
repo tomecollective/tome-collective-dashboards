@@ -160,18 +160,24 @@ async function fetchMarket(env, league, date) {
   const key = `market:${league}:${date}`;
   const cached = await env.LINES_KV.get(key, "json");
   if (cached && (cached.all_final || Date.now() - new Date(cached.fetched_at).getTime() < 10 * 60e3)) return cached;
+  const now = new Date().toISOString();
   let spreads = [], totals = [], sbrError = null;
   try { [spreads, totals] = await Promise.all([sbrRows(league, date, "spreads"), sbrRows(league, date, "totals")]); }
-  catch (e) { if (league !== "nfl") throw e; sbrError = e; }
-  let games = marketGames(spreads, totals);
-  // NFL: sportsbookreview's week page can leave a game day out (Saturday Dec 19, 2026 had only Thursday's game on it).
-  // Fill any matchup it lacks, and any final score it hasn't posted, from ESPN's scoreboard (DraftKings odds, finals).
-  if (league === "nfl") {
-    const espn = (await espnNflGames(`dates=${date.replace(/-/g, "")}`)).filter((g) => etDate(g.start) === date);
-    games = mergeEspn(games, espn);
-    if (sbrError && !games.length) throw sbrError;
+  catch (e) { sbrError = e; }
+  // sportsbookreview answers some reads with a 403, some with an empty page, and some with a game missing (Dec 15 to 25,
+  // 2026: whole NBA days with no line). ESPN's scoreboard carries DraftKings' line for every game, so it fills any matchup,
+  // DraftKings line or final score the page lacks; a line already saved is kept when neither source has one this time.
+  const espnRead = await espnGames(league, `dates=${date.replace(/-/g, "")}`);
+  const espn = (espnRead || []).filter((g) => etDate(g.start) === date);
+  if (sbrError && !espnRead) {
+    if (!cached?.games?.length) throw sbrError;
+    return { ...cached, refresh_error: sbrError.message }; // both sources failed: serve the last good read, save nothing
   }
-  const rec = { league, date, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
+  const games = keepLines(mergeEspn(marketGames(spreads, totals), espn), cached, now);
+  // "All final" stops every later read of this day, so ESPN must agree that no listed game is missing or still being played.
+  const listed = new Set(games.map(gameKey));
+  const espnDone = espn.every((g) => g.settled && (listed.has(gameKey(g)) || g.spread_home.close == null));
+  const rec = { league, date, fetched_at: now, all_final: games.length > 0 && games.every((g) => g.settled) && espnDone, games };
   await env.LINES_KV.put(key, JSON.stringify(rec));
   return rec;
 }
@@ -216,12 +222,20 @@ async function nflWeekRecord(env, week) {
   if (cached && (cached.all_final || Date.now() - new Date(cached.fetched_at).getTime() < 10 * 60e3)) return { rec: cached, fetched: false };
   // any date inside the week selects the week page
   const anyDate = new Date(new Date(NFL_WEEK1_TUESDAY + "T00:00:00Z").getTime() + ((week - 1) * 7 + 2) * 864e5).toISOString().slice(0, 10);
-  const [spreads, totals] = await Promise.all([sbrRows("nfl", anyDate, "spreads", true), sbrRows("nfl", anyDate, "totals", true)]);
+  // When sportsbookreview refuses the read, start from the week as last saved and let ESPN bring it up to date.
+  let base;
+  try { base = marketGames(...(await Promise.all([sbrRows("nfl", anyDate, "spreads", true), sbrRows("nfl", anyDate, "totals", true)]))); }
+  catch (e) {
+    if (!cached?.games?.length) throw e;
+    const none = () => ({ open: null, close: null, book: "none" }); // lines come from ESPN, or back from the saved record in keepLines
+    base = cached.games.map((g) => ({ ...g, spread_home: none(), total: none() }));
+  }
   // ESPN fills any game (or final score) the sportsbookreview week page leaves out, so those results still reach the ratings.
   const post = week > NFL_REG_WEEKS;
-  const espn = await espnNflGames(`seasontype=${post ? 3 : 2}&week=${post ? week - NFL_REG_WEEKS : week}&dates=${NFL_WEEK1_TUESDAY.slice(0, 4)}`);
-  const games = mergeEspn(marketGames(spreads, totals), espn).filter((g) => g.start);
-  const rec = { week, fetched_at: new Date().toISOString(), all_final: games.length > 0 && games.every((g) => g.settled), games };
+  const espn = (await espnGames("nfl", `seasontype=${post ? 3 : 2}&week=${post ? week - NFL_REG_WEEKS : week}&dates=${NFL_WEEK1_TUESDAY.slice(0, 4)}`)) || [];
+  const now = new Date().toISOString();
+  const games = keepLines(mergeEspn(base, espn), cached, now).filter((g) => g.start);
+  const rec = { week, fetched_at: now, all_final: games.length > 0 && games.every((g) => g.settled), games };
   await env.LINES_KV.put(key, JSON.stringify(rec));
   // keep the per-day market records (trends, grading) in step, without overwriting a day that is already all final
   const byDay = {};
@@ -253,49 +267,77 @@ async function nflSeasonFinals(env, asofDate) {
   Object.defineProperty(out, "noScore", { value: noScore, enumerable: false });
   return out;
 }
-// ---------- NFL FALLBACK: ESPN SCOREBOARD ----------
-// ESPN's public scoreboard carries every NFL game with DraftKings' opening and current spread and total, and the final
-// score. It only fills gaps: a matchup sportsbookreview doesn't list, or a final score it hasn't posted. A game it adds
-// is shaped like a marketGames row (home spread convention, book "draftkings"), with no public percentages.
-const ESPN_NFL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard";
+// ---------- SECOND LINE SOURCE: ESPN SCOREBOARD ----------
+// ESPN's public scoreboard carries every game with DraftKings' opening and current spread and total, and the final score.
+// It only fills gaps: a matchup sportsbookreview doesn't list, a game where its page has no DraftKings number, or a final
+// score it hasn't posted. A game it adds is shaped like a marketGames row (home spread convention, book "draftkings"),
+// with no public percentages.
+const ESPN_SPORT = { nfl: "football/nfl", nba: "basketball/nba", wnba: "basketball/wnba" };
 function espnNum(v) { if (v == null || v === "") return null; const n = parseFloat(String(v).replace(/^[ou]/i, "")); return Number.isFinite(n) ? n : null; }
 function espnGame(ev) {
   const c = ev?.competitions?.[0]; if (!c) return null;
   const home = (c.competitors || []).find((x) => x.homeAway === "home"), away = (c.competitors || []).find((x) => x.homeAway === "away");
   const start = c.date || ev.date;
   if (!home?.team || !away?.team || !start) return null;
-  const o = (c.odds || []).find((x) => /draft\s*kings/i.test(x?.provider?.name || "")) || null;
   const st = c.status?.type || ev.status?.type || {};
+  // While a game is being played the number may be a live line, never the pregame one, so it is not read.
+  const o = st.state === "in" ? null : (c.odds || []).find((x) => /draft\s*kings/i.test(x?.provider?.name || "")) || null;
   const hs = espnNum(home.score?.value ?? home.score), vs = espnNum(away.score?.value ?? away.score);
   const ageH = (Date.now() - new Date(start).getTime()) / 36e5;
   const finished = !!st.completed && hs != null && vs != null;
   const hName = home.team.displayName || home.team.name, aName = away.team.displayName || away.team.name;
   return {
-    sbr_id: `espn:${ev.id}`, source: "espn", start, home: hName, away: aName, home_nick: nick(hName), away_nick: nick(aName),
+    sbr_id: `espn:${ev.id}`, source: "espn", line_source: "espn", start, home: hName, away: aName, home_nick: nick(hName), away_nick: nick(aName),
     home_score: finished ? hs : null, away_score: finished ? vs : null, final: finished, settled: finished || ageH > 24,
     spread_home: { open: o ? espnNum(o.pointSpread?.home?.open?.line) : null, close: o ? (espnNum(o.pointSpread?.home?.close?.line) ?? espnNum(o.spread)) : null, book: o ? "draftkings" : "none" },
     total: { open: o ? espnNum(o.total?.over?.open?.line) : null, close: o ? (espnNum(o.total?.over?.close?.line) ?? espnNum(o.overUnder)) : null, book: o ? "draftkings" : "none" },
     public: { home_spread_pct: null, over_pct: null },
   };
 }
-async function espnNflGames(query) {
+// Null when ESPN can't be read: it is a second source, so a failure leaves sportsbookreview's rows as they were.
+async function espnGames(league, query) {
   try {
-    const res = await fetch(`${ESPN_NFL}?${query}`, { headers: { "User-Agent": SBR_UA, Accept: "application/json" } });
-    if (!res.ok) return [];
+    const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN_SPORT[league]}/scoreboard?${query}`, { headers: { "User-Agent": SBR_UA, Accept: "application/json" } });
+    if (!res.ok) return null;
     const body = await res.json();
     return (body.events || []).map(espnGame).filter(Boolean);
-  } catch (e) { return []; } // ESPN is a fallback: a failure leaves sportsbookreview's rows as they were
+  } catch (e) { return null; }
 }
-// Add ESPN games sportsbookreview lacks, and copy ESPN's final score onto a sportsbookreview game that has none yet.
+function gameKey(g) { return `${g.away_nick}@${g.home_nick}`; }
+// True when a spread or total is DraftKings' own number (not another book, a consensus, or nothing).
+function isDk(x) { return x?.book === "draftkings" && x.close != null; }
+// Onto sportsbookreview's games: add the ones only ESPN lists, take DraftKings' number from ESPN where the page doesn't
+// have it, and copy ESPN's final score onto a game that has none yet.
 function mergeEspn(base, espn) {
-  const key = (g) => `${g.away_nick}@${g.home_nick}`;
-  const byKey = Object.fromEntries(espn.map((g) => [key(g), g]));
+  const byKey = Object.fromEntries(espn.map((g) => [gameKey(g), g]));
   for (const g of base) {
-    const e = byKey[key(g)];
-    if (e && e.final && !g.final) Object.assign(g, { home_score: e.home_score, away_score: e.away_score, final: true, settled: true });
+    const e = byKey[gameKey(g)];
+    if (!e) continue;
+    if (!isDk(g.spread_home) && isDk(e.spread_home)) { g.spread_home = e.spread_home; g.line_source = "espn"; }
+    if (!isDk(g.total) && isDk(e.total)) g.total = e.total;
+    if (e.final && !g.final) Object.assign(g, { home_score: e.home_score, away_score: e.away_score, final: true, settled: true });
   }
-  const have = new Set(base.map(key));
-  return base.concat(espn.filter((g) => !have.has(key(g)) && g.spread_home.close != null));
+  const have = new Set(base.map(gameKey));
+  return base.concat(espn.filter((g) => !have.has(gameKey(g)) && g.spread_home.close != null));
+}
+// Never lose a line that was already read. Against the last saved record: a game this read left out comes back as saved, a
+// DraftKings number this read lacks is kept, and once a game has started ESPN's number never replaces one saved before the
+// start. `line_at` is when the spread was read; `line_kept` marks one carried over from an earlier read.
+function keepLines(games, cached, now) {
+  const saved = Object.fromEntries((cached?.games || []).map((g) => [gameKey(g), g]));
+  const at = (o) => o.line_at || cached.fetched_at;
+  for (const g of games) {
+    const o = saved[gameKey(g)];
+    const started = !!g.start && new Date(g.start) <= new Date(now);
+    const pregame = o && started && g.line_source === "espn" && new Date(at(o)) < new Date(g.start);
+    if (o && isDk(o.spread_home) && (!isDk(g.spread_home) || pregame)) Object.assign(g, { spread_home: o.spread_home, line_source: o.line_source || o.source || "sbr", line_at: at(o), line_kept: true });
+    else if (g.spread_home.close != null) { g.line_at = now; delete g.line_kept; }
+    if (o && isDk(o.total) && (!isDk(g.total) || pregame)) g.total = o.total;
+    delete saved[gameKey(g)];
+  }
+  const back = Object.values(saved).filter((o) => o.spread_home?.close != null).map((o) => ({
+    ...o, line_at: at(o), line_kept: true, settled: o.final || (Date.now() - new Date(o.start).getTime()) / 36e5 > 24 }));
+  return games.concat(back);
 }
 // The day's NFL slate, from that day's sportsbookreview page.
 async function nflSlate(env, date) {
@@ -469,6 +511,13 @@ function lean(p, market, c) {
   return out;
 }
 
+// "sbr:draftkings" or "espn:draftkings" says where the spread was read and whose number it is. ":saved" means the latest read
+// had no line and this is the last one we had; "+total:<book>" means the total is not from the same book as the spread.
+function lineSource(m) {
+  const src = (m.line_source || m.source) === "espn" ? "espn" : "sbr";
+  const odd = m.total?.close != null && m.total.book !== m.spread_home.book ? `+total:${m.total.book}` : "";
+  return `${src}:${m.spread_home.book}${m.line_kept ? ":saved" : ""}${odd}`;
+}
 // ---------- HANDLERS ----------
 async function handleRatings(url, env) {
   const league = (url.searchParams.get("league") || "").toLowerCase();
@@ -508,10 +557,10 @@ async function handleProjection(url, env) {
     const p = project(league, c, ratings, g, adjust, isPostseason(g));
     const hn = nick(g.home_team?.full_name || g.home_team?.name), vn = nick(g.visitor_team?.full_name || g.visitor_team?.name);
     const m = mktByNick[`${vn}@${hn}`] || null;
-    const market = byId[String(g.id)] || (m && m.spread_home.close != null ? { spread_home: m.spread_home.close, total: m.total.close, source: `${m.source === "espn" ? "espn" : "sbr"}:${m.spread_home.book}` } : null);
+    const market = byId[String(g.id)] || (m && m.spread_home.close != null ? { spread_home: m.spread_home.close, total: m.total.close, source: lineSource(m) } : null);
     const L = lean(p, market, c);
     const card = m ? {
-      line: { spread_home_open: m.spread_home.open, spread_home_now: m.spread_home.close, total_open: m.total.open, total_now: m.total.close, book: m.spread_home.book,
+      line: { spread_home_open: m.spread_home.open, spread_home_now: m.spread_home.close, total_open: m.total.open, total_now: m.total.close, book: m.spread_home.book, as_of: m.line_at || mkt.fetched_at || null, kept: !!m.line_kept,
         spread_move: m.spread_home.open != null && m.spread_home.close != null ? +(m.spread_home.close - m.spread_home.open).toFixed(1) : null,
         total_move: m.total.open != null && m.total.close != null ? +(m.total.close - m.total.open).toFixed(1) : null },
       public: m.public,
@@ -522,7 +571,7 @@ async function handleProjection(url, env) {
     return { ...p, home_nick: hn, away_nick: vn, market, lean: L, card };
   });
   const count = (k) => games.reduce((acc, g) => { const t = g.lean[k]; if (t) acc[t] = (acc[t] || 0) + 1; return acc; }, {});
-  return json({ league, date, games_used_for_ratings: hist.length, ...(hist.noScore ? { games_without_score: hist.noScore } : {}), league_avg_pts: ratings.leagueAvg ?? null, market_source: mkt?.error ? `unavailable: ${mkt.error}` : (mkt ? "sportsbookreview" : "lines param only"),
+  return json({ league, date, games_used_for_ratings: hist.length, ...(hist.noScore ? { games_without_score: hist.noScore } : {}), league_avg_pts: ratings.leagueAvg ?? null, market_source: mkt?.error ? `unavailable: ${mkt.error}` : (mkt ? `sportsbookreview${mkt.refresh_error ? ` (last saved read; ${mkt.refresh_error})` : ""}` : "lines param only"),
     thresholds: { side: c.sideEdge, total: c.totalEdge, tiers: "STRONG >= 2x threshold, LEAN >= threshold, COIN FLIP below" },
     tiers: { side: count("side_tier"), total: count("total_tier") }, games });
 }
@@ -615,18 +664,23 @@ function leagueOfPost(post, cardsText) {
   for (const L of ["nfl", "nba", "wnba"]) if (ab.length && ab.every((a) => NICK[L][normAbbr(L, a)])) return L;
   return null;
 }
+const LEAN_TIER = String.raw`\(([A-Za-z -]+)\)`, LEAN_TEAM = String.raw`(?:Lean|LEAN)\s*:?\s*([A-Z]{2,4})\s*([+-]?\d+(?:\.\d+)?|PK|pk)\s*` + LEAN_TIER;
+const LEAN_FULL = new RegExp(LEAN_TEAM + String.raw`\s*·\s*(Over|Under|OVER|UNDER)\s*[↑↓]?\s*(\d+(?:\.\d+)?)\s*` + LEAN_TIER);
+const LEAN_SIDE = new RegExp(LEAN_TEAM + String.raw`(?!\s*,)`);
 // Every THE CARD block in a blob of web content -> {away, home, team, spread, side_tier, total_side, total, total_tier}.
 function parseCards(league, text) {
-  const out = [], bad = [];
+  const out = [], bad = [], pending = [];
   const parts = text.split(/(?=THE CARD\s*·)/).filter((x) => /^THE CARD\s*·/.test(x));
   for (const part of parts) {
     // "AWAY @ HOME" normally; a neutral-site game is printed "A vs. B" and its home side is settled against the market page.
     const g = part.match(/^THE CARD\s*·\s*([A-Z]{2,4})\s*(?:@|vs\.?)\s*([A-Z]{2,4})/i);
     const neutral = !!g && !/@/.test(g[0]);
     // Side lean with an optional total: "Lean MIA -1.5 (Toss-up)" or "Lean MIA -1.5 (Toss-up) · Under 242.5 (Lean)".
-    // The free-text "Lean Miami -1.5 (Toss-up)." sentence in the write-up never matches because it uses the full name.
-    const l = part.match(/Lean\s*:?\s*([A-Z]{2,4})\s*([+-]?\d+(?:\.\d+)?|PK)\s*\(([A-Za-z -]+)\)(?:\s*·\s*(Over|Under)\s*[↑↓]?\s*(\d+(?:\.\d+)?)\s*\(([A-Za-z -]+)\))?/i);
-    if (!g || !l) { bad.push(part.slice(0, 90)); continue; }
+    // Team codes are matched in capitals only, so the write-up's own sentence ("Lean Utah +8.5 (Toss-up), and lean the
+    // under ...") is not read as the row: "Utah" is short enough to pass for a code. The full row is looked for first, for
+    // names that are printed as codes ("Lean LA -4.5 (Lean), and ..."); a side-only row is never followed by a comma.
+    const l = part.match(LEAN_FULL) || part.match(LEAN_SIDE);
+    if (!g || !l) { bad.push(part.slice(0, 90)); if (g) pending.push(`${normAbbr(league, g[1])}@${normAbbr(league, g[2])}`); continue; }
     const away = normAbbr(league, g[1]), home = normAbbr(league, g[2]), team = normAbbr(league, l[1]);
     const st = TIER_IN[l[3].trim().toLowerCase()], tt = l[4] ? TIER_IN[l[6].trim().toLowerCase()] : null;
     if (!NICK[league][away] || !NICK[league][home] || (team !== home && team !== away) || !st || (l[4] && !tt)) { bad.push(part.slice(0, 90)); continue; }
@@ -634,7 +688,7 @@ function parseCards(league, text) {
     out.push({ away, home, side: team === home ? "HOME" : "AWAY", spread_home_at_pick: team === home ? spr : -spr, side_tier: st,
       neutral, total_side: l[4] ? l[4].toUpperCase() : null, total_at_pick: l[4] ? parseFloat(l[5]) : null, total_tier: tt, lean_text: `${team} ${spr > 0 ? "+" : ""}${spr}` });
   }
-  return { cards: out, bad };
+  return { cards: out, bad, pending };
 }
 async function beehiivPosts(env, hours, limit = 12) {
   const since = Math.floor(Date.now() / 1000) - hours * 3600;
@@ -669,12 +723,13 @@ async function beehiivFreeWeb(env, postId) {
 async function placeCards(env, league, pubDate, cards) {
   const days = []; for (let i = 0; i < 7; i++) days.push(new Date(new Date(pubDate + "T00:00:00Z").getTime() + i * 864e5).toISOString().slice(0, 10));
   const pending = new Set(cards.map((_, i) => i));
+  const startOf = (mk, h, a) => mk.games.find((x) => x.home_nick === NICK[league][h] && x.away_nick === NICK[league][a])?.start || null;
   const tryDay = (mk, d) => { for (const i of [...pending]) {
     const c = cards[i];
     const hit = (h, a) => mk?.games?.some((x) => x.home_nick === NICK[league][h] && x.away_nick === NICK[league][a]);
-    if (hit(c.home, c.away)) { c.date = d; pending.delete(i); }
+    if (hit(c.home, c.away)) { c.date = d; c.start = startOf(mk, c.home, c.away); pending.delete(i); }
     else if (c.neutral && hit(c.away, c.home)) { // printed the other way round: swap teams and the side/spread that go with them
-      [c.home, c.away] = [c.away, c.home]; c.side = c.side === "HOME" ? "AWAY" : "HOME"; c.spread_home_at_pick = -c.spread_home_at_pick; c.date = d; pending.delete(i);
+      [c.home, c.away] = [c.away, c.home]; c.side = c.side === "HOME" ? "AWAY" : "HOME"; c.spread_home_at_pick = -c.spread_home_at_pick; c.date = d; c.start = startOf(mk, c.home, c.away); pending.delete(i);
     }
   } };
   for (const d of days) { if (!pending.size) break; tryDay(await env.LINES_KV.get(`market:${league}:${d}`, "json"), d); }
@@ -702,10 +757,15 @@ async function runIngest(env, hours = 48, limit = 12) {
     const entry = { id: post.id, title: post.title, league, cards: 0, logged: [], already: [], unparsed: [], free_chars: free.length, premium_chars: premium.length, free_cards: 0, free_source: entry_free_source };
     run.posts.push(entry);
     if (!league) { entry.unparsed.push("league not identified"); run.unparsed++; continue; }
-    const { cards, bad } = parseCards(league, all);
+    const { cards, bad, pending } = parseCards(league, all);
     const freeKeys = new Set(parseCards(league, free).cards.map((c) => `${c.away}@${c.home}`));
     entry.free_cards = freeKeys.size;
     entry.cards = cards.length; entry.unparsed = bad; run.unparsed += bad.length;
+    // Cards published without a lean (no line yet). The Record counts leans printed before tip-off, so a card seen here
+    // without one, whose lean first shows up after its game has started, is listed as late and never logged.
+    const waitKey = `waiting:${post.id}`;
+    const waiting = new Set([...((await env.LINES_KV.get(waitKey, "json")) || []), ...pending]);
+    if (pending.length) await env.LINES_KV.put(waitKey, JSON.stringify([...waiting]), { expirationTtl: 7 * 86400 });
     if (!cards.length) continue;
     existing[league] ||= await loadPicks(env, league);
     await placeCards(env, league, etDate(new Date(post.publish_date * 1000).toISOString()), cards);
@@ -729,6 +789,7 @@ async function runIngest(env, hours = 48, limit = 12) {
         else entry.already.push(`${c.away}@${c.home}`);
         run.already++; continue;
       }
+      if (waiting.has(`${c.away}@${c.home}`) && c.start && new Date(c.start) <= new Date()) { (entry.late ||= []).push(`${c.away}@${c.home} ${c.date}`); continue; }
       const rec = { league, game_id: `${c.date}-${c.away}-${c.home}`, date: c.date, home: c.home, away: c.away, home_nick: NICK[league][c.home], away_nick: NICK[league][c.away], postseason: false,
         side: c.side, spread_home_at_pick: c.spread_home_at_pick, total_side: c.total_side, total_at_pick: c.total_at_pick, side_tier: c.side_tier, total_tier: c.total_tier,
         access: freeKeys.has(`${c.away}@${c.home}`) ? "free" : "intel", override: false, source_post_id: post.id, source: "ingest", lean_text: c.lean_text,
@@ -1043,7 +1104,9 @@ async function mirrorToD1(env) {
       const res = await handleProjection(new URL(`https://tome-lines/api/lines/projection?league=${league}&date=${date}`), env);
       const r = await mirrorFeed(env, "lines.projection", league, date, res);
       if (r.ok) await mirrorProjectionGames(env, league, date, r.body, r.now);
-      return { feed: r.feed, league, date, ok: r.ok, status: r.status, games: r.body?.games?.length };
+      return { feed: r.feed, league, date, ok: r.ok, status: r.status, games: r.body?.games?.length,
+        ...(r.ok ? { no_line: (r.body.games || []).filter((g) => !/^\w+:draftkings/.test(g.market?.source || "")).length } : {}),
+        ...(/^unavailable|last saved/.test(r.body?.market_source || "") ? { market_error: r.body.market_source } : {}) };
     });
   }
   for (const asof of [yesterday, today]) await step(async () => {

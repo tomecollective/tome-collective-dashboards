@@ -86,9 +86,17 @@ A pick on every game, most of them Coin flip or Lean; roughly a third of WNBA ga
 
 All in `wrangler.toml [vars]`: home court, half-lives (`0` = no recency decay), `<LEAGUE>_PRIOR_GAMES` (games to full trust), `<LEAGUE>_MARGIN_CAP` (points, `0` = off), edge thresholds, playoff weight and total adjustments. Change, redeploy. Read `backtest-2026-nba.md` before changing the NBA values again.
 
+## Where the line comes from
+
+sportsbookreview is read first (DraftKings' row). ESPN's public scoreboard, which carries DraftKings' opening and current number, fills whatever that page lacks for the NBA, WNBA and NFL: a refused read (403), an empty page, a missing game, or a game where only another book is shown. A line already saved is never erased by a later read that finds none, and once a game has started ESPN's number never replaces the one saved before it. If both sources fail, the last good read is served with `refresh_error`.
+
+`market_source` says what you are looking at: `sbr:draftkings`, `espn:draftkings`, `...:saved` (kept from an earlier read; `card.line.as_of` has the time), or `sbr:<other book>` when neither source had DraftKings. Each D1 `mirror_runs` row lists `no_line`, the number of games without a DraftKings line, so a gap shows up there instead of passing silently.
+
+Offline check: `node dashboards/lines/market.test.mjs` and `node dashboards/lines/cards.test.mjs` (reading leans off the cards).
+
 ## Ingest: the ledger fills itself
 
-Logging no longer depends on running `log_picks.py`. An hourly cron (`20 * * * *`) lists posts published to the web in the last 48 hours, keeps the ones carrying THE CARD blocks, parses each card's `Lean TEAM number (Tier) · Over/Under number (Tier)` line, places the game on a date from the cached sportsbookreview page, and logs it. A card is free if it appears in the free web content and Intel otherwise. A game already on the ledger is never overwritten, so the lean printed at publish time is the one graded, and an updated post changes nothing. Grading stays as before: the nightly 06:10 UTC market cache plus grading on read.
+Logging no longer depends on running `log_picks.py`. An hourly cron (`20 * * * *`) lists posts published to the web in the last 48 hours, keeps the ones carrying THE CARD blocks, parses each card's `Lean TEAM number (Tier) · Over/Under number (Tier)` line, places the game on a date from the cached sportsbookreview page, and logs it. A card is free if it appears in the free web content and Intel otherwise. A game already on the ledger is never overwritten, so the lean printed at publish time is the one graded, and an updated post doesn't change it. A card published without a lean is remembered: if its lean is added before tip-off the next hourly pass logs it, and if the lean first shows up after tip-off it is listed under `late` on the status endpoint and never logged. Add late leans at least 75 minutes before tip-off so a pass at :20 sees them in time. Grading stays as before: the nightly 06:10 UTC market cache plus grading on read.
 
 Secrets: `BEEHIIV_API_KEY` and `BEEHIIV_PUBLICATION_ID` (the same values tome-proxy holds). `POST /api/lines/ingest?hours=72` (admin) runs a pass by hand; `GET /api/lines/ingest/status` shows the last run, including any card that did not parse; `/health` lists ingest problems for the healthcheck.
 
