@@ -266,6 +266,11 @@
     "one-piece-card-game": /starter deck|ultra deck|deck set|pre-release|release event|tournament|promotion|demo deck|revision pack|collection sets|st-\d/i,
   };
   const visible = (game, set) => !(HIDE[game] && HIDE[game].test(set.name));
+  // JustTCG puts set codes in front of One Piece names and ids ("OP08: Two Legends", "op08-two-legends-..."), which it
+  // did not do before December 2026. Card lists, saved progress and article links all use the id without the code, so
+  // take the code off before looking any of them up. Prices, history and Raw & Graded keep the live JustTCG id.
+  const listId = (game, setId) => game === "one-piece-card-game" ? String(setId).replace(/^(?:(?:op|eb|prb)\d+-)+/, "") : setId;
+  const plainName = (game, name) => game === "one-piece-card-game" ? String(name).replace(/^(?:(?:OP|EB|PRB)\d+[-:]\s*)+/, "") : name;
   const sidOf = () => sessionStorage.getItem("tome_sid") || "";
   const hasSid = () => /^sub_[0-9a-f-]{36}$/.test(sidOf());
 
@@ -328,9 +333,9 @@
         ? `<td class="value locked">&#128274; Vault</td>`
         : (s.current_value === 0 && isUpcoming) ? `<td class="value locked">Not yet released</td>`
         : `<td class="value">${formatPrice(s.current_value)}</td>`;
-      const m = mine[s.id];
+      const clId = listId(currentGame, s.id), m = mine[clId];
       tr.innerHTML = `<td class="name"><a data-act="checklist">${s.name}</a></td><td class="date">${(s.release_date || "").slice(0, 10)}</td>${value}
-        <td class="act"><button class="link-pill ${m && m.cards ? "has" : ""}" data-act="checklist" data-pill="${s.id}">${pillText(s.id)}</button></td>
+        <td class="act"><button class="link-pill ${m && m.cards ? "has" : ""}" data-act="checklist" data-pill="${clId}">${pillText(clId)}</button></td>
         <td class="act"><button class="link-pill ${isLocked ? "locked" : ""}" data-act="history">${isLocked ? "&#128274; History" : "History"}</button></td>`;
       tr.querySelectorAll("[data-act]").forEach((el) => el.addEventListener("click", (e) => { e.preventDefault(); openModal(s, el.dataset.act); }));
       tileGrid.appendChild(tr);
@@ -394,20 +399,21 @@
   async function renderChecklist(set) {
     const pane = document.getElementById("modalPane");
     pane.innerHTML = `<div class="modal-locked"><p>Loading card list…</p></div>`;
-    const list = await loadCards(currentGame, set.id);
+    const setId = listId(currentGame, set.id);
+    const list = await loadCards(currentGame, setId);
     if (!list) {
       pane.innerHTML = `<div class="modal-locked"><p>No checklist for this set yet. Promo sets, trainer kits and brand-new releases are added as public card lists become available.</p></div>`;
       return;
     }
     // local first, then server; newest updated_at wins
-    let rec = readLocal(currentGame, set.id) || { owned: {}, updated_at: 0 };
+    let rec = readLocal(currentGame, setId) || { owned: {}, updated_at: 0 };
     if (hasSid()) {
       try {
-        const r = await fetch(`${API_BASE}/api/checklist/${encodeURIComponent(set.id)}?game=${encodeURIComponent(currentGame)}&sid=${encodeURIComponent(sidOf())}`);
-        if (r.ok) { const srv = await r.json(); if ((srv.updated_at || 0) > (rec.updated_at || 0)) { rec = { owned: srv.owned || {}, updated_at: srv.updated_at }; writeLocal(currentGame, set.id, rec); } }
+        const r = await fetch(`${API_BASE}/api/checklist/${encodeURIComponent(setId)}?game=${encodeURIComponent(currentGame)}&sid=${encodeURIComponent(sidOf())}`);
+        if (r.ok) { const srv = await r.json(); if ((srv.updated_at || 0) > (rec.updated_at || 0)) { rec = { owned: srv.owned || {}, updated_at: srv.updated_at }; writeLocal(currentGame, setId, rec); } }
       } catch (e) {}
     }
-    cl = { game: currentGame, setId: set.id, set, list, owned: rec.owned || {}, updated_at: rec.updated_at || 0, mode: localStorage.getItem("tome_cl_mode") || "base", dirty: false, timer: null, filter: "", status: "" };
+    cl = { game: currentGame, setId, set, list, owned: rec.owned || {}, updated_at: rec.updated_at || 0, mode: localStorage.getItem("tome_cl_mode") || "base", dirty: false, timer: null, filter: "", status: "" };
     drawChecklist();
   }
   const isOfficial = (c) => { const n = parseInt(String(c.n), 10); return !Number.isFinite(n) || !cl.list.official || n <= cl.list.official; };
@@ -437,7 +443,7 @@
       const o = cl.owned[c.n] || [];
       const cells = printings.map((pName) => c.v.includes(pName) ? `<td class="chk"><input type="checkbox" data-n="${c.n}" data-v="${pName}" ${o.includes(pName) ? "checked" : ""}></td>` : `<td class="chk"></td>`).join("");
       const img = thumbUrl(cl.list, c);
-      return `<tr class="${o.length ? "owned" : ""}"><td class="thumb">${img ? `<img src="${img}" loading="lazy" alt="" width="36" height="50">` : ""}</td><td class="num">${c.n}</td><td class="name">${c.name}</td><td class="rar">${c.r || ""}</td>${cells}<td class="shop"><a href="${gradedLink(cl.game, cl.setId, c)}" title="Raw and PSA prices for this card in Tome Vault: Raw &amp; Graded (cards priced $10 and up)">Graded prices</a> <a href="${tcgplayerLink(cl.game, c, cl.list)}" target="_blank" rel="sponsored noopener">View on TCGplayer</a></td></tr>`;
+      return `<tr class="${o.length ? "owned" : ""}"><td class="thumb">${img ? `<img src="${img}" loading="lazy" alt="" width="36" height="50">` : ""}</td><td class="num">${c.n}</td><td class="name">${c.name}</td><td class="rar">${c.r || ""}</td>${cells}<td class="shop"><a href="${gradedLink(cl.game, cl.set.id, c)}" title="Raw and PSA prices for this card in Tome Vault: Raw &amp; Graded (cards priced $10 and up)">Graded prices</a> <a href="${tcgplayerLink(cl.game, c, cl.list)}" target="_blank" rel="sponsored noopener">View on TCGplayer</a></td></tr>`;
     }).join("");
     pane.innerHTML = `
       <div class="cl-top">
@@ -521,7 +527,7 @@
     document.querySelectorAll(".tab-pill").forEach((b) => b.classList.toggle("active", b.dataset.game === g));
     await loadSets(g);
     if (!want) return;
-    const hit = currentSets.find((x) => norm(x.id) === want || norm(x.name) === want)
+    const hit = currentSets.find((x) => [x.id, x.name, listId(g, x.id), plainName(g, x.name)].some((v) => norm(v) === want))
       || currentSets.filter((x) => norm(x.name).includes(want)).sort((x, y) => x.name.length - y.name.length)[0];
     if (hit) openModal(hit, "checklist");
   })();
