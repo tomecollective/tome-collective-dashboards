@@ -84,7 +84,7 @@ Eastern Time via `Intl` (handles the EDT/EST switch in November).
 | `GET /api/fastbreak/historic?day=` · `GET …/historic/status` | Historic public + status. |
 | `POST /api/fastbreak/historic/seed` · `POST …/historic/objectives/day` · `POST …/historic/advance` | Historic admin. |
 | `POST /api/fastbreak/historic/auto/run` | `{contestId, dryRun}` load one Historic day's box scores now (admin; `dryRun` defaults to true). |
-| `POST /api/fastbreak/historic/slates/sync` | `{dryRun}` add the newest run's days on Top Shot's public Historic page as dated slates (Historic tabs) now (admin). The Historic cron does the same once per ET day from about 6pm CT. Existing slates are never changed, past days are skipped, and each new slate's pool is every dataset player on that day's teams. |
+| `POST /api/fastbreak/historic/slates/sync` | `{dryRun}` add the newest run's days on Top Shot's public Historic page as dated slates (Historic tabs) now (admin). The Historic cron does the same once per ET day overnight, and the NBA cron does it every 15 minutes in the daytime while the next run day has no slate (`ensureRunDaySlate`). Past days are skipped, each new slate's pool is every dataset player on that day's teams, and slates carry the day's matchups (`games`). Auto slates follow Top Shot's games if they change; uploaded slates keep their teams and players. |
 | `GET /api/fastbreak/export/today[.md\|.json]` · `GET …/export/<table>.csv\|.json` | Read-only table exports (see below). Export gate. |
 
 POSTs require the `X-Admin-Token` header (`FASTBREAK_ADMIN_TOKEN` secret). The admin

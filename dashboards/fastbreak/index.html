@@ -262,6 +262,7 @@ visually with the dashboard itself) ----------------------------------- */
 }
 /* -- Historic tab (Top Shot Historic Legends: RP budget optimizer) ------------ */
 #view-historic { display: none; }
+#hx-opt:disabled { opacity: 0.45; cursor: not-allowed; }
 .hx-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:14px; }
 .hx-bar .grow { flex:1; }
 .hx-input, .hx-select { background: var(--surface2); border: 0.5px solid var(--border-str); color: var(--text); padding: 8px 12px; border-radius: var(--r); font-family: inherit; font-size: 0.8rem; outline:none; }
@@ -1240,7 +1241,7 @@ const HX_PCTS = [0, 5, 10, 15, 20];
 const HX_DEFAULT_PCT = 0;
 const HX_TIER_NAMES = { 0: "No discount", 5: "Common / Fandom", 10: "Rare", 15: "Legendary", 20: "Ultimate" };
 const HX_LS = "fbHistoricDiscounts";
-const hx = { loaded: false, data: null, players: [], byName: {}, shift: 0, slateIdx: 0, sub: "slate",
+const hx = { loaded: false, data: null, players: [], byName: {}, shift: 0, slateIdx: 0, date: null, sub: "slate",
   rating: "blend", disc: {}, excluded: new Set(), result: null, prices: null,
   sort: { slate: { k: "val", d: -1 }, players: { k: "avg", d: -1 } } };
 try { hx.disc = JSON.parse(localStorage.getItem(HX_LS) || "{}"); } catch (e) { hx.disc = {}; }
@@ -1264,9 +1265,9 @@ function hxSaveDisc() { try { localStorage.setItem(HX_LS, JSON.stringify(hx.disc
 // Adds mean / blend / games to each player once (idempotent). Blend = season AVG
 // (offset-corrected by the average gap between observed scores and the site AVG)
 // shrunk toward the player's observed mean, with AVG weighted like kPrior games.
-// Historic day picker mirrors the live leagues: open on today's slate (ET)
-// and only list today and later. Slates without a date (older data files)
-// keep the old behaviour: every slate listed, last one selected.
+// Historic day picker mirrors the live leagues (see hxDays). Slates without a
+// date (older data files) keep the old behaviour: every slate listed, last one
+// selected.
 function hxTodayET() {
   return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 }
@@ -1281,14 +1282,49 @@ function hxDayLabel(s) {
   const md = new Date(`${s.date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   return `Day ${n} - ${md}`;
 }
-function hxVisibleSlates(slates) {
-  const today = hxTodayET();
-  if (!slates.every((s) => s.date)) return slates.map((s, i) => i);
-  const upcoming = slates.map((s, i) => i).filter((i) => slates[i].date >= today);
-  return upcoming.length ? upcoming : [slates.length - 1]; // run over: show its last day
+// The Historic day row: every remaining game day of the current run, the same list as
+// Classic and Pro, as { date, i } with i the day's slate (-1 until its slate is loaded).
+// An older slate never stands in for a day that has none. Until 10 AM ET yesterday stays
+// listed too, as on Classic, but the row opens on today.
+function hxDays(slates, today = hxTodayET()) {
+  if (!slates.every((s) => s.date)) return slates.map((s, i) => ({ date: null, i }));
+  const at = new Map(slates.map((s, i) => [s.date, i]));
+  const run = (RUNS.NBA.runs || []).find((r) => r.end >= today);
+  if (!run) { // no run left on the list: later slates, else the last one
+    const left = slates.map((s, i) => ({ date: s.date, i })).filter((d) => d.date >= today);
+    return left.length ? left : [{ date: slates[slates.length - 1].date, i: slates.length - 1 }];
+  }
+  const dates = run.runDates.filter((d) => d >= today);
+  const first = earliestSelectableRunDate("NBA");
+  if (first < today && at.has(first)) dates.unshift(first);
+  return dates.map((date) => ({ date, i: at.has(date) ? at.get(date) : -1 }));
 }
-function hxDefaultSlateIdx(slates) {
-  return hxVisibleSlates(slates)[0] ?? slates.length - 1;
+function hxVisibleSlates(slates) {
+  return hxDays(slates).map((d) => d.i).filter((i) => i >= 0);
+}
+function hxDefaultDay(slates) {
+  const days = hxDays(slates), today = hxTodayET();
+  if (!days[0].date) return days[days.length - 1]; // undated files: last slate, as before
+  return days.find((d) => d.date >= today) || days[days.length - 1];
+}
+function hxPickDay(day) {
+  hx.date = day.date;
+  hx.slateIdx = day.i;
+}
+// "7:30 PM ET (00:30 UTC)", the same as the Classic game tiles.
+function hxGameTime(sec) {
+  if (!sec) return "";
+  const d = new Date(sec * 1000);
+  const et = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
+  return `${et} ET (${d.toISOString().slice(11, 16)} UTC)`;
+}
+// Game tiles for a day: matchups when the slate has them, else its teams.
+function hxGameTiles(slate) {
+  if (!slate) return '<div class="schedule-empty" style="grid-column:1/-1">Games and players load here once Top Shot posts this day.</div>';
+  const tile = (main, time) => `<div class="game-tile"><div class="matchup">${hxEsc(main)}</div>${time ? `<div class="time">${hxEsc(time)}</div>` : ""}</div>`;
+  return (slate.games || []).length
+    ? slate.games.map((g) => tile(`${g.away} @ ${g.home}`, hxGameTime(g.startsAt))).join("")
+    : slate.teams.map((t) => tile(t)).join("");
 }
 
 function hxPrepare(D) {
@@ -1347,7 +1383,7 @@ async function initHistoric() {
     hx.players = hx.data.players;
     hx.shift = hx.data.shift;
     hx.byName = Object.fromEntries(hx.players.map((p) => [p.n, p]));
-    hx.slateIdx = hxDefaultSlateIdx(hx.data.slates);
+    hxPickDay(hxDefaultDay(hx.data.slates));
     const sel = document.getElementById("hx-team");
     [...new Set(hx.players.map((p) => p.t).filter(Boolean))].sort().forEach((t) => {
       const o = document.createElement("option"); o.value = o.textContent = t; sel.appendChild(o);
@@ -1385,6 +1421,7 @@ function hxBest(pool, ban, rpOf = hxRP) { // exact DP: exactly `lineup` players,
 }
 function hxSlatePlayers() {
   const s = hx.data.slates[hx.slateIdx];
+  if (!s) return [];
   return s.players.map((n) => hx.byName[n]).filter(Boolean);
 }
 // Best lineup + up to 2 alternates for one RP rule.
@@ -1509,10 +1546,11 @@ function hxRender() {
   document.getElementById("hx-players").style.display = hx.sub === "players" ? "" : "none";
   document.querySelectorAll("#hx-sub-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.hxsub === hx.sub));
   const days = document.getElementById("hx-days");
-  days.innerHTML = hxVisibleSlates(D.slates).map((i) => { const s = D.slates[i]; return `<button class="run-day-btn${i === hx.slateIdx ? " active" : ""}" data-i="${i}">${hxEsc(hxDayLabel(s))}</button>`; }).join("");
+  days.innerHTML = hxDays(D.slates).map((d) => `<button class="run-day-btn${(d.date ? d.date === hx.date : d.i === hx.slateIdx) ? " active" : ""}" data-i="${d.i}" data-date="${d.date || ""}">${hxEsc(hxDayLabel(D.slates[d.i] || d))}</button>`).join("");
   document.getElementById("hx-rating").value = hx.rating;
   if (hx.sub === "slate") {
-    document.getElementById("hx-teams").innerHTML = slate.teams.map((t) => `<div class="game-tile"><div class="matchup">${hxEsc(t)}</div></div>`).join("");
+    document.getElementById("hx-teams").innerHTML = hxGameTiles(slate);
+    document.getElementById("hx-opt").disabled = !slate;
     const q = document.getElementById("hx-search").value.toLowerCase();
     const st = hx.sort.slate;
     const list = hxSlatePlayers().filter((p) => (p.n + " " + p.t).toLowerCase().includes(q)).sort(hxSorter(st));
@@ -1553,7 +1591,8 @@ function hxRender() {
 // current sort order, with the current search/team filters and your discount picks.
 function hxDownloadCSV() {
   if (!hx.data) return;
-  const slate = hx.data.slates[hx.slateIdx];
+  const slate = hx.data.slates[hx.slateIdx] || { label: hx.date };
+  if (hx.sub === "slate" && !hxSlatePlayers().length) return; // day not loaded yet: nothing to export
   let headers, rows, view;
   if (hx.sub === "slate") {
     view = "slate";
@@ -1717,7 +1756,7 @@ async function hxCollLoad(opts) {
   const $ = (id) => document.getElementById(id);
   $("view-historic").addEventListener("click", (e) => {
     const sub = e.target.closest("[data-hxsub]"); if (sub) { hx.sub = sub.dataset.hxsub; return hxRender(); }
-    const day = e.target.closest("#hx-days .run-day-btn"); if (day) { hx.slateIdx = +day.dataset.i; hx.result = null; hx.excluded.clear(); return hxRender(); }
+    const day = e.target.closest("#hx-days .run-day-btn"); if (day) { hxPickDay({ date: day.dataset.date || null, i: +day.dataset.i }); hx.result = null; hx.excluded.clear(); return hxRender(); }
     const d = e.target.closest("[data-hxn]"); if (d) { hxSetDisc(d.dataset.hxn, +d.dataset.pct); hxSaveDisc(); hx.result = null; return hxRender(); }
     const b = e.target.closest("#hx-bulk [data-b]"); if (b) { (hx.shown || []).forEach((p) => hxSetDisc(p.n, +b.dataset.b)); hxSaveDisc(); hx.result = null; return hxRender(); }
     if (e.target.closest(".hx-help, .hx-viz")) return; // help / tooltip taps don't sort
@@ -2939,14 +2978,14 @@ async function loadHistoricStatus() {
       const live = shown.has(i);
       const isToday = sl.date === today;
       const teams = (sl.teams || []).join(", ");
-      const where = live ? (isToday ? "Yes (today)" : "Yes") : "No (past)";
+      const where = live ? (isToday ? "Yes (today)" : "Yes") : sl.date && sl.date < today ? "No (past)" : "No";
       return `<tr${isToday ? ' style="color:var(--gold);"' : ""}><td>${i + 1}${isToday ? " (today)" : ""}</td><td>${hxEsc(date)}</td><td title="${hxEsc(teams)}">${(sl.teams || []).length} teams</td><td>${(sl.players || []).length}</td><td>${where}</td></tr>`;
     });
     tbody.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="5">No optimizer data uploaded yet.</td></tr>`;
     const first = D.slates[0] && (D.slates[0].date || D.slates[0].label);
     const last = D.slates.length && (D.slates[D.slates.length - 1].date || D.slates[D.slates.length - 1].label);
     const withRP = D.players.filter((p) => typeof p.rp === "number").length;
-    statusEl.textContent = `Optimizer data updated ${D.updated || "n/a"} · scoring ${D.scoring || "default"} · ${D.slates.length} slate(s)${first ? ` (${first} to ${last})` : ""} · ${D.players.length} players, ${withRP} with a Roster Point price · budget ${D.budget ?? "?"} RP, lineup of ${D.lineup ?? "?"}. Slates dated before today (ET) are hidden on the site.`;
+    statusEl.textContent = `Optimizer data updated ${D.updated || "n/a"} · scoring ${D.scoring || "default"} · ${D.slates.length} slate(s)${first ? ` (${first} to ${last})` : ""} · ${D.players.length} players, ${withRP} with a Roster Point price · budget ${D.budget ?? "?"} RP, lineup of ${D.lineup ?? "?"}. Only the current run's remaining days show on the site.`;
   } catch (err) {
     tbody.innerHTML = `<tr><td colspan="5" style="color:#f87171;">Failed to load Historic slates: ${hxEsc(err.message)}</td></tr>`;
     statusEl.textContent = "";

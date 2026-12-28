@@ -37,7 +37,7 @@ import {
   getHistoricStatus,
 } from "./historic.js";
 import { normalizeName } from "../../shared/names.js";
-import { HISTORIC_AUTO_CRON, HISTORIC_RESULTS_PREFIX, runHistoricAutoTick, ingestContest, fetchSchedule, historicAutoStatus, syncRunSlates, runBackfillStep, backfillStatus } from "./historic-auto.js";
+import { HISTORIC_AUTO_CRON, HISTORIC_RESULTS_PREFIX, runHistoricAutoTick, ingestContest, fetchSchedule, historicAutoStatus, syncRunSlates, ensureRunDaySlate, runBackfillStep, backfillStatus } from "./historic-auto.js";
 import { dayTable, historicExport, historicResults, toCSV, exportMarkdown, HISTORIC_PRICE_HEADER, HISTORIC_TIER_HEADER } from "./exports.js";
 
 const BDL_ROOT = "https://api.balldontlie.io";
@@ -202,6 +202,16 @@ function runHasDate(run, dateStr) {
 
 function currentRunOf(runs, today = todayStr()) {
   return runs.find((r) => r.end >= today) || runs[runs.length - 1];
+}
+
+// The first game day of any run on or after `today`, or null after the last run.
+function nextRunDay(league, today = todayStr()) {
+  const cfg = leagueConfig(league);
+  for (const r of Array.isArray(cfg.runs) ? cfg.runs : [cfg.run]) {
+    const d = (r.runDates || []).find((x) => x >= today);
+    if (d) return d;
+  }
+  return null;
 }
 
 // The run a date belongs to (a game day in its list, else the run whose
@@ -2947,7 +2957,7 @@ export default {
     // eat a league tick's subrequest budget). See worker/historic-auto.js.
     if (event.cron === HISTORIC_AUTO_CRON) {
       try {
-        const r = await runHistoricAutoTick(env, { validate: validateHistoricOptimizer });
+        const r = await runHistoricAutoTick(env, { validate: validateHistoricOptimizer, nextRunDay: (d) => nextRunDay("NBA", d) });
         if (r.action !== "waiting") console.log("historic-auto:", JSON.stringify(r));
         // Leftover ticks (nothing to load tonight) redo older games with exact Leverage Map points.
         if (r.action === "idle" || r.action === "waiting") {
@@ -3008,6 +3018,20 @@ export default {
       }
     }
 
+    // Historic days for a run Top Shot posted during the day. The overnight
+    // Historic cron (00-09 UTC) does this itself, so skip those hours.
+    if (league === "NBA" && new Date().getUTCHours() >= 10) {
+      try {
+        const h = await ensureRunDaySlate(env, { validate: validateHistoricOptimizer, todayET: today, runDay: nextRunDay("NBA", today) });
+        if (h.action === "synced") {
+          used += 4; // page fetch plus the dataset reads and write
+          console.log("historic-slates:", JSON.stringify({ run: h.run, added: h.added, updated: h.updated, missingRunDay: h.missingRunDay }));
+        }
+      } catch (err) {
+        console.error("historic slate check failed (continuing):", err.message);
+      }
+    }
+
     const fullDataBudget = MAX_SUBREQUESTS - used - 4;
     if (fullDataBudget > 0) {
       try {
@@ -3061,6 +3085,7 @@ export const __testables__ = {
   isWithinRun,
   runForDate,
   currentRunOf,
+  nextRunDay,
   isSeasonActive,
   getGamesForDate,
   isExhibitionGame,

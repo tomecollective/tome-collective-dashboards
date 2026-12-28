@@ -416,23 +416,42 @@ const slateLabel = (date) => {
   return `${d.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}, ${d.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })} ${d.getUTCDate()}`;
 };
 
+// The day's matchups, in tip-off order: [{ away, home, startsAt }] (startsAt in
+// unix seconds). The Historic tab shows them as the same game tiles as Classic.
+function slateGames(contest) {
+  return contest.games
+    .map((g) => ({ away: NBA_TEAM_IDS[g.away] || "", home: NBA_TEAM_IDS[g.home] || "", startsAt: g.startsAt ?? null }))
+    .filter((g) => g.away && g.home)
+    .sort((a, b) => (a.startsAt || 0) - (b.startsAt || 0));
+}
+
+// True when a run day still has to be read from Top Shot's page: no slate, or an
+// auto slate without its matchups (added before slates carried games).
+export function needsSlate(D, date) {
+  if (!date) return false;
+  const s = (D.slates || []).find((x) => x.date === date);
+  return !s || (s.auto === true && !(s.games || []).length);
+}
+
 // Add a slate for every contest of the newest run on Top Shot's page that the
 // dataset has no slate for yet (same rules as build_historic_run.py's merge):
 // date = ET date of the contest lock, teams = the teams in its games, pool =
-// every dataset player on those teams at his current RP. Slates already in the
-// dataset (e.g. from the roster paste) are never changed. Dated slates older
-// than 30 days are dropped to keep the dataset small. Returns what changed.
+// every dataset player on those teams at his current RP. A slate this function
+// added earlier follows Top Shot's games if they change (a postponed game).
+// Slates from the roster paste keep their teams and players; they only gain the
+// matchups, and only when the teams agree. Dated slates older than 30 days are
+// dropped to keep the dataset small. Returns what changed.
 export function mergeRunSlates(D, contests, { todayET } = {}) {
   const runs = contests.filter((c) => c.runId && c.locksAt);
   if (!runs.length) return { added: [], problems: ["no contests with a run id"] };
   const newest = runs.reduce((a, b) => (b.locksAt > a.locksAt ? b : a)).runId;
   const byTeam = {};
   for (const p of D.players || []) (byTeam[p.t || ""] ||= []).push(p.n);
-  const have = new Set((D.slates || []).map((s) => s.date).filter(Boolean));
-  const added = [], problems = [];
+  const have = new Map((D.slates || []).filter((s) => s.date).map((s) => [s.date, s]));
+  const added = [], updated = [], problems = [];
   for (const c of runs.filter((x) => x.runId === newest)) {
     const date = contestDateET(c);
-    if (!date || have.has(date)) continue;
+    if (!date) continue;
     if (todayET && date < todayET) continue; // past days never show as tabs
     const teams = [];
     for (const g of c.games) for (const id of [g.home, g.away]) {
@@ -446,8 +465,21 @@ export function mergeRunSlates(D, contests, { todayET } = {}) {
       players.push(...(byTeam[t] || []));
     }
     if (!players.length) { problems.push(`${date}: empty pool, no slate added`); continue; }
-    added.push({ label: slateLabel(date), date, teams: teams.sort(), players, auto: true });
-    have.add(date);
+    teams.sort();
+    const games = slateGames(c);
+    const old = have.get(date);
+    if (old) {
+      const sameTeams = [...(old.teams || [])].sort().join() === teams.join();
+      if (!sameTeams && old.auto !== true) { problems.push(`${date}: Top Shot's teams differ from the uploaded slate`); continue; }
+      if (sameTeams && JSON.stringify(old.games || []) === JSON.stringify(games)) continue;
+      if (!sameTeams) Object.assign(old, { teams, players });
+      old.games = games;
+      updated.push(date);
+      continue;
+    }
+    const slate = { label: slateLabel(date), date, teams, players, games, auto: true };
+    added.push(slate);
+    have.set(date, slate);
   }
   if (added.length) {
     let slates = [...(D.slates || []), ...added];
@@ -457,19 +489,32 @@ export function mergeRunSlates(D, contests, { todayET } = {}) {
     }
     D.slates = slates.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
   }
-  return { run: newest, added: added.map((s) => s.date), problems };
+  return { run: newest, added: added.map((s) => s.date), updated, problems };
 }
 
-export async function syncRunSlates(env, contests, { validate, todayET, dryRun = false } = {}) {
+// runDay (optional) is the next game day of the run list; `missingRunDay` in the
+// result says it still has no slate, i.e. Top Shot hasn't posted that run yet.
+export async function syncRunSlates(env, contests, { validate, todayET, runDay = null, dryRun = false } = {}) {
   const D = await loadJSON(env, "fastbreak:historic:optimizer");
-  if (!D) return { added: [], problems: ["Historic optimizer data has not been uploaded yet"] };
+  if (!D) return { added: [], updated: [], problems: ["Historic optimizer data has not been uploaded yet"] };
   const r = mergeRunSlates(D, contests, { todayET });
-  if (r.added.length) {
+  r.missingRunDay = needsSlate(D, runDay) ? runDay : null;
+  if (r.added.length || (r.updated || []).length) {
     const problem = validate ? validate(D) : null;
     if (problem) throw new Error(`dataset failed validation after adding slates: ${problem}`);
     if (!dryRun) await saveJSON(env, "fastbreak:historic:optimizer", D);
   }
   return r;
+}
+
+// Daytime check, called from the NBA league tick (the Historic cron only runs
+// overnight): reads Top Shot's page only while the next run day has no slate, so
+// a run posted in the morning shows up within one tick instead of that evening.
+export async function ensureRunDaySlate(env, { validate, todayET, runDay, fetchImpl = fetch } = {}) {
+  const D = runDay ? await loadJSON(env, "fastbreak:historic:optimizer") : null;
+  if (!D || !needsSlate(D, runDay)) return { action: "covered" };
+  const contests = await fetchSchedule(env, fetchImpl);
+  return { action: "synced", ...(await syncRunSlates(env, contests, { validate, todayET, runDay })) };
 }
 
 // Load one contest's box scores into the dataset. dryRun returns the preview
@@ -495,15 +540,18 @@ export async function ingestContest(env, contest, { validate, dryRun = false } =
   return { contest: contest.id, name: contest.name, games: gotGames, ...result, resultsDate: record.date, dataTopLineup: record.dataTopLineup, dryRun };
 }
 
-export async function runHistoricAutoTick(env, { validate, now = Date.now(), fetchImpl = fetch } = {}) {
+export async function runHistoricAutoTick(env, { validate, now = Date.now(), fetchImpl = fetch, nextRunDay = null } = {}) {
   const state = (await loadJSON(env, HISTORIC_AUTO_STATE_KEY)) || { done: {}, attempts: {} };
   state.done ||= {};
   state.attempts ||= {};
   state.lastTickAt = new Date(now).toISOString();
   // Once per ET day, read the schedule even while sleeping, so a new run's days
-  // show up as Historic tabs without anyone uploading slates.
+  // show up as Historic tabs without anyone uploading slates. If the next run
+  // day isn't on the page yet, the day doesn't count as synced: try again every
+  // 15 minutes until it is (Top Shot often posts a run on its first morning).
   const todayET = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  const slateSyncDue = state.slatesSyncedOn !== todayET;
+  const runDay = nextRunDay ? nextRunDay(todayET) : null;
+  const slateSyncDue = state.slatesSyncedOn !== todayET && !(state.slatesRetryAt && now < Date.parse(state.slatesRetryAt));
   if (state.waitUntil && now < Date.parse(state.waitUntil) && !slateSyncDue) {
     await saveJSON(env, HISTORIC_AUTO_STATE_KEY, state);
     return { action: "waiting", until: state.waitUntil };
@@ -527,9 +575,10 @@ export async function runHistoricAutoTick(env, { validate, now = Date.now(), fet
   }
 
   try {
-    const sync = await syncRunSlates(env, contests, { validate, todayET });
-    state.slatesSyncedOn = todayET;
-    state.lastSlateSync = { at: state.lastTickAt, run: sync.run, added: sync.added, problems: (sync.problems || []).slice(0, 10) };
+    const sync = await syncRunSlates(env, contests, { validate, todayET, runDay });
+    if (sync.missingRunDay) state.slatesRetryAt = new Date(now + 15 * 60 * 1000).toISOString();
+    else { state.slatesSyncedOn = todayET; state.slatesRetryAt = null; }
+    state.lastSlateSync = { at: state.lastTickAt, run: sync.run, added: sync.added, updated: sync.updated, missingRunDay: sync.missingRunDay, problems: (sync.problems || []).slice(0, 10) };
   } catch (err) {
     state.lastError = `${state.lastTickAt} slates: ${err.message}`.slice(0, 300);
   }
@@ -596,6 +645,7 @@ export async function historicAutoStatus(env) {
     lastTickAt: s.lastTickAt || null,
     lastOkAt: s.lastOkAt || null,
     lastError: s.lastError || null,
+    lastSlateSync: s.lastSlateSync || null,
     nextContest: s.nextContest || null,
     lastIngested: last ? { contest: last[0], name: last[1].name, appended: last[1].appended, held: last[1].held, unmatched: last[1].unmatched } : null,
   };
