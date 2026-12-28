@@ -300,6 +300,66 @@ assert.equal(A.statFor("MIN", { MIN: "36:30" }), 36.5);
   assert.equal(fetched, 1, "only once per day");
 }
 
+// -- Slates carry the day's matchups; auto slates follow Top Shot, pasted ones keep their pool ------------
+{
+  const g = (away, home, startsAt) => ({ away, home, status: 1, startsAt });
+  const TOR = "1610612761", NYK = "1610612752", MIN = "1610612750", POR = "1610612757";
+  const lock = Date.parse("2026-12-29T03:30:00Z") / 1000; // Mon Dec 28, 10:30pm ET
+  const c = (games) => ({ id: "run6-d1", runId: "run6", name: "d1", locksAt: lock, games });
+  const D = makeDataset();
+  D.slates = [{ label: "Sun, Dec 27", date: "2026-12-27", teams: ["TOR"], players: ["Tracy McGrady"], auto: true }];
+  assert.ok(A.needsSlate(D, "2026-12-28"));
+  let r = A.mergeRunSlates(D, [c([g(MIN, POR, lock), g(NYK, TOR, lock - 10800)])], { todayET: "2026-12-28" });
+  assert.deepEqual(r.added, ["2026-12-28"]);
+  assert.deepEqual(D.slates[1].games, [{ away: "NYK", home: "TOR", startsAt: lock - 10800 }, { away: "MIN", home: "POR", startsAt: lock }], "tip-off order");
+  assert.ok(!A.needsSlate(D, "2026-12-28"));
+  // An auto slate saved before slates had games gains them.
+  delete D.slates[1].games;
+  assert.ok(A.needsSlate(D, "2026-12-28"));
+  r = A.mergeRunSlates(D, [c([g(NYK, TOR, lock)])], { todayET: "2026-12-28" }); // and a postponed game drops out
+  assert.deepEqual([r.added, r.updated, D.slates[1].teams, D.slates[1].games.length], [[], ["2026-12-28"], ["NYK", "TOR"], 1]);
+  // Same page again: nothing to save.
+  assert.deepEqual(A.mergeRunSlates(D, [c([g(NYK, TOR, lock)])], { todayET: "2026-12-28" }).updated, []);
+  // A pasted slate keeps its players and gains matchups only when the teams agree.
+  D.slates[1] = { label: "paste", date: "2026-12-28", teams: ["TOR", "NYK"], players: ["Tracy McGrady"] };
+  A.mergeRunSlates(D, [c([g(NYK, TOR, lock)])], { todayET: "2026-12-28" });
+  assert.deepEqual([D.slates[1].players, D.slates[1].games.length], [["Tracy McGrady"], 1]);
+  r = A.mergeRunSlates(D, [c([g(MIN, POR, lock)])], { todayET: "2026-12-28" });
+  assert.deepEqual([r.updated, D.slates[1].teams], [[], ["TOR", "NYK"]]);
+  assert.equal(validate(D), null);
+}
+
+// -- A run that isn't posted yet: the day doesn't count as synced, retry every 15 minutes ----------------
+{
+  const env = { FASTBREAK_KV: makeKV(), BROWSER };
+  await env.FASTBREAK_KV.put("fastbreak:historic:optimizer", JSON.stringify(makeDataset()));
+  const now = Date.parse("2026-11-30T05:03:00Z"); // 12:03am ET Nov 30; the fixture page stops at Nov 18
+  const nextRunDay = (d) => (d <= "2026-11-30" ? "2026-11-30" : null);
+  let fetched = 0;
+  const tick = (min) => A.runHistoricAutoTick(env, { validate, now: now + min * 60000, nextRunDay, fetchImpl: async () => { fetched++; return fetchPage(); } });
+  await tick(0);
+  let st = await get(env, A.HISTORIC_AUTO_STATE_KEY);
+  assert.notEqual(st.slatesSyncedOn, "2026-11-30");
+  assert.equal(st.lastSlateSync.missingRunDay, "2026-11-30");
+  await env.FASTBREAK_KV.put(A.HISTORIC_AUTO_STATE_KEY, JSON.stringify({ ...st, waitUntil: new Date(now + 6 * 3600 * 1000).toISOString() }));
+  await tick(5); await tick(10);
+  assert.equal(fetched, 1, "no fetch before the retry time");
+  await tick(15);
+  assert.equal(fetched, 2);
+
+  // The daytime check reads the page only while the run day is missing.
+  const f = async () => { fetched++; return fetchPage(); };
+  fetched = 0;
+  let r = await A.ensureRunDaySlate(env, { validate, todayET: "2026-11-17", runDay: "2026-11-17", fetchImpl: f });
+  assert.deepEqual([r.action, r.added, r.missingRunDay, fetched], ["synced", ["2026-11-17", "2026-11-18"], null, 1]);
+  const D = await get(env, "fastbreak:historic:optimizer");
+  assert.equal(D.slates.find((s) => s.date === "2026-11-17").games.length, 5);
+  r = await A.ensureRunDaySlate(env, { validate, todayET: "2026-11-17", runDay: "2026-11-17", fetchImpl: f });
+  assert.deepEqual([r.action, fetched], ["covered", 1]);
+  r = await A.ensureRunDaySlate(env, { validate, todayET: "2027-06-01", runDay: null, fetchImpl: f });
+  assert.deepEqual([r.action, fetched], ["covered", 1], "no runs left: nothing to read");
+}
+
 // -- The Worker routes the Historic cron to this module only --------------------------------------
 {
   const env = { FASTBREAK_KV: makeKV(), BROWSER };
