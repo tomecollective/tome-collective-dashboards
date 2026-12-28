@@ -50,6 +50,10 @@ Dec 28** (`GIFTS_CARRYOVER_CUTOFF`) moves to Issue 100:
   claimed" on its Issue 100 link, so only Moments still open at the cutoff go in Issue 100.
 - A carryover claim is stored with `issue = 100` and counts toward the Issue 100 limit
   (one per reader per issue), so every Moment in Issue 100 goes to a different reader.
+- Only the Moments in `CARRYOVER.ids` (or the `GIFTS_CARRYOVER_IDS` var) move: David's 10 (Dec 28),
+  the Rares and Rookie Debuts plus five Commons. Any other Moment still open at the cutoff is
+  **held**: its old link says "This link has closed", it gets no Issue 100 link, and it stays
+  unclaimed for a later giveaway.
 - The admin page lists every Issue 100 carryover link at the bottom, in one box to copy.
   Player names still come from `GIFT_LABELS` under the original id, so no secret changes.
 
