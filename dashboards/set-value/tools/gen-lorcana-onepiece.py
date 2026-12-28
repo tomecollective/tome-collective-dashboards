@@ -34,11 +34,15 @@ json.dump(out,open('/mnt/user-data/outputs/set-value/cards/disney-lorcana.json',
 # ---------- One Piece ----------
 jt=json.load(open('jt_one-piece-card-game.json'))['sets']; op=get('https://optcgapi.com/api/allSets/')
 def n2(s): return norm(re.sub(r'\s*-\s*',' ',s).replace('vol. 2','vol 2'))
+# JustTCG puts the set code in front ("OP08: Two Legends", "op08-two-legends-..."; since December 2026). The bundle, saved
+# progress and article links use the name and id without it, and index.html takes the code off the same way.
+def bare_name(s): return re.sub(r'^(?:(?:OP|EB|PRB)\d+[-:]\s*)+','',s)
+def bare_id(s): return re.sub(r'^(?:(?:op|eb|prb)\d+-)+','',s)
 omap={n2(s['set_name']):s for s in op}
 RAR={'C':'Common','UC':'Uncommon','R':'Rare','SR':'Super Rare','L':'Leader','SEC':'Secret Rare','P':'Promo','SP':'Special','TR':'Treasure Rare'}
 out={}
 for s in jt:
-    m=omap.get(n2(s['name']))
+    m=omap.get(n2(bare_name(s['name'])))
     if not m: continue
     d=get(f"https://optcgapi.com/api/sets/{m['set_id']}/") or []
     by=collections.OrderedDict()
@@ -46,11 +50,14 @@ for s in jt:
     rows=[]
     for cid,lst in by.items():
         mains=[r for r in lst if not re.search(r'_p\d+$',r['card_image_id'])] or lst
-        main=mains[0]; alts=[r for r in lst if re.search(r'_p\d+$',r['card_image_id'])]
+        main=min(mains,key=lambda r:len(r['card_name'])); alts=[r for r in lst if re.search(r'_p\d+$',r['card_image_id'])]
+        # OPTCG files some alternate versions (OP18-031 Manga) under the plain image id; count those too, after the _p ones.
+        if len(mains)<len(lst) or not alts: alts+=[r for r in mains if r is not main]
         v=['Normal']+[f'Alt Art {i+1}' for i in range(len(alts))]
         name=re.sub(r'\s*\((\d{3})\)$','',main['card_name'])
         rows.append({'n':cid,'name':name,'r':RAR.get(main['rarity'],main['rarity']),'v':v,'i':main['card_image_id']})
-    out[s['id']]={'name':s['name'],'source':'optcgapi','source_set':m['set_id'],'official':len(rows),'total':len(rows),'img_base':'https://optcgapi.com/media/static/Card_Images','img_suffix':'.jpg','cards':rows}
+    rows.sort(key=lambda r:r['n'])
+    out[bare_id(s['id'])]={'name':m['set_name'],'source':'optcgapi','source_set':m['set_id'],'official':len(rows),'total':len(rows),'img_base':'https://optcgapi.com/media/static/Card_Images','img_suffix':'.jpg','cards':rows}
     print('ONEPIECE',s['name'],m['set_id'],len(rows))
 json.dump(out,open('/mnt/user-data/outputs/set-value/cards/one-piece-card-game.json','w'),separators=(',',':'))
-print('unmatched one piece boosters:', [s['name'] for s in jt if n2(s['name']) not in omap and not re.search(r'starter|deck|pre-release|release event|tournament|promotion|demo|revision|collection sets',s['name'],re.I)])
+print('unmatched one piece boosters:', [s['name'] for s in jt if n2(bare_name(s['name'])) not in omap and not re.search(r'starter|deck|pre-release|release event|tournament|promotion|demo|revision|collection sets',s['name'],re.I)])
