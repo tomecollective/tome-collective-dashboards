@@ -66,4 +66,10 @@ export const CARRYOVER = {
   date: '2026-12-29',
   fromIssues: [91, 92, 93, 94, 95, 96, 97, 98, 99],
   cutoff: '2026-12-28T21:00:00-06:00',   // 9:00 p.m. Central, Monday Dec 28
+  // Only these Moments move (David, Dec 28: "keep it to the 10 best moments -
+  // rares and rookies. we can repurpose the leftovers in other giveaways.").
+  // Every other Moment from Issues 91 to 99 still open at the cutoff is held:
+  // its old link closes, it gets no Issue 100 link, and it stays unclaimed for
+  // a later giveaway. Override with the GIFTS_CARRYOVER_IDS var (comma list).
+  ids: ['95-A', '96-A', '97-A', '98-A', '99-A', '91-A', '92-A', '94-A', '93-B', '94-B'],
 };

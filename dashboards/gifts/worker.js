@@ -67,7 +67,14 @@ async function hmacHex(secret, msg) {
 async function slugFor(env, id) {
   return `${id.toLowerCase()}-${(await hmacHex(env.GIFTS_LINK_SECRET, `gift:${id}`)).slice(0, 12)}`;
 }
-const canCarry = m => !!m && CARRYOVER.fromIssues.includes(m.issue);
+const inCarryRange = m => !!m && CARRYOVER.fromIssues.includes(m.issue);
+function carryIds(env) {
+  const raw = String(env.GIFTS_CARRYOVER_IDS || '').trim();
+  const list = raw ? raw.split(',').map(x => x.trim().toUpperCase()).filter(Boolean) : CARRYOVER.ids;
+  return new Set(list);
+}
+// A Moment that moves to Issue 100 if it is still open at the cutoff.
+const canCarry = (env, m) => inCarryRange(m) && carryIds(env).has(m.id);
 // The Issue 100 view of an earlier Moment. id stays the original (it is the claim
 // row's key); linkId is what the link and its token are made from.
 function carryView(m) {
@@ -80,7 +87,7 @@ async function momentForSlug(env, slug) {
   const idPart = s.slice(0, dash).toUpperCase();
   if (idPart.startsWith('R-')) {
     const base = BY_ID.get(idPart.slice(2));
-    if (!canCarry(base)) return null;
+    if (!canCarry(env, base)) return null;
     return secretEquals(await slugFor(env, idPart), s) ? carryView(base) : null;
   }
   const m = BY_ID.get(idPart);
@@ -92,7 +99,9 @@ function carryCutoff(env) {
   return Number.isFinite(t) ? t : Date.parse(CARRYOVER.cutoff);
 }
 // True when an earlier Moment's own link has closed because it moved to Issue 100.
-function movedAway(env, m, now) { return !m.carry && canCarry(m) && now >= carryCutoff(env); }
+function movedAway(env, m, now) { return !m.carry && canCarry(env, m) && now >= carryCutoff(env); }
+// Open at the cutoff but not one of the Moments that move: its link closes and it is kept for later.
+function heldBack(env, m, now) { return !m.carry && inCarryRange(m) && !canCarry(env, m) && now >= carryCutoff(env); }
 
 // Midnight Central on a YYYY-MM-DD date. Dec/Jan are CST (UTC-6).
 function centralMidnightUtc(date) { return Date.parse(`${date}T06:00:00Z`); }
@@ -262,7 +271,10 @@ async function gate(env, m, sid, now) {
   if (claim)
     return messageCard(issueKicker(m), 'Already claimed',
       `<p>Another reader claimed this ${esc(describe(m, env, false))} at ${esc(fmtCentral(claim.claimed_at))}.</p>` +
-      (m.issue && m.issue < 100 && !movedAway(env, m, now) ? '<p>More Moments are hidden in the issues ahead, in new spots each day.</p>' : ''), 409);
+      (m.issue && m.issue < 100 && now < carryCutoff(env) ? '<p>More Moments are hidden in the issues ahead, in new spots each day.</p>' : ''), 409);
+  if (heldBack(env, m, now))
+    return messageCard(issueKicker(m), 'This link has closed',
+      `<p>This ${esc(describe(m, env, false))} from Issue ${m.issue} wasn't claimed before its link closed on ${esc(fmtDay(String(env.GIFTS_CARRYOVER_CUTOFF || CARRYOVER.cutoff).slice(0, 10)))}. Thank you for reading Tome Sports.</p>`, 410);
   if (movedAway(env, m, now))
     return messageCard(issueKicker(m), 'This Moment moved to Issue 100',
       `<p>Nobody claimed this ${esc(describe(m, env, false))} from Issue ${m.issue}, so it has a new hiding spot in Issue ${CARRYOVER.issue} on ${esc(fmtDay(CARRYOVER.date))}. This link no longer works. Look for it in that issue.</p>`, 410);
@@ -352,9 +364,9 @@ async function adminRows(env, origin) {
     rows.push({
       id: m.id, issue: m.issue, date: m.date, tier: m.tier, player: lab[m.id] || null,
       link: `${origin}/g/${await slugFor(env, m.id)}?sid={{api_subscription_id}}`,
-      issue100_link: canCarry(m) ? `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` : null,
+      issue100_link: canCarry(env, m) ? `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` : null,
       claimed_in_issue: c ? c.issue : null,
-      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : (movedAway(env, m, now) ? 'moved' : 'open'),
+      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : (movedAway(env, m, now) ? 'moved' : heldBack(env, m, now) ? 'held' : 'open'),
       username: c ? c.username : null, sub_id: c ? c.sub_id : null,
       claimed_at: c ? c.claimed_at : null, gifted_at: c ? c.gifted_at : null, notified: c ? !!c.notified : null,
     });
@@ -380,7 +392,7 @@ ${action === 'reopen' ? `onclick="return confirm('Reopen ${esc(r.id)}? The claim
 <td>${r.username ? `<strong>${esc(r.username)}</strong><br><span class="muted">${esc(r.sub_id)}</span>` : ''}</td>
 <td>${r.status === 'claimed' ? btn(r, 'gifted', 'Mark gifted') : ''}${r.status === 'gifted' ? btn(r, 'ungifted', 'Undo gifted', true) : ''}
 ${(r.status === 'claimed' || r.status === 'gifted') ? ' ' + btn(r, 'reopen', 'Reopen', true) : ''}</td>
-<td><code>${esc(r.link)}</code>${r.issue100_link ? `<br><span class="muted">Issue ${CARRYOVER.issue} link if it moves:</span><br><code>${esc(r.issue100_link)}</code>` : ''}</td></tr>`).join('');
+<td><code>${esc(r.link)}</code>${r.issue100_link ? `<br><span class="muted">Issue ${CARRYOVER.issue} link (one of the Moments that move):</span><br><code>${esc(r.issue100_link)}</code>` : ''}</td></tr>`).join('');
   const carryList = rows.filter(r => r.issue100_link).map(r =>
     `${r.id} | ${r.status} | ${r.issue100_link}`).join('\n');
   return page('Gift claims', `<p class="kicker">Issue 100 countdown</p><h1>Gift claims</h1>
@@ -388,7 +400,7 @@ ${(r.status === 'claimed' || r.status === 'gifted') ? ' ' + btn(r, 'reopen', 'Re
 <p class="muted">Each link already ends in Beehiiv's {{api_subscription_id}} merge tag, so paste it as is as the link on the matching gift line in the email-only block. TEST is always open: try it from a test email, then Reopen it.</p>
 <div style="overflow-x:auto"><table><tr><th>Moment</th><th>Tier</th><th>Status</th><th>Claimed by</th><th></th><th>Email link</th></tr>${tr}</table></div>
 <h2 style="font-family:Georgia,serif;margin-top:28px">Issue ${CARRYOVER.issue} carryover links</h2>
-<p class="muted">Any Moment from Issues ${CARRYOVER.fromIssues[0]} to ${CARRYOVER.fromIssues[CARRYOVER.fromIssues.length - 1]} still open at ${esc(fmtCentral(new Date(carryCutoff(env)).toISOString()))} moves to Issue ${CARRYOVER.issue}: its old link closes then, and the link below opens with Issue ${CARRYOVER.issue}. Both share one claim, so a Moment can't be claimed twice. Copy this whole box into the chat once.</p>
+<p class="muted">Any Moment from Issues ${CARRYOVER.fromIssues[0]} to ${CARRYOVER.fromIssues[CARRYOVER.fromIssues.length - 1]} on the move list (${esc([...carryIds(env)].join(', '))}) and still open at ${esc(fmtCentral(new Date(carryCutoff(env)).toISOString()))} moves to Issue ${CARRYOVER.issue}; the rest are held, unclaimed, for later. Old links close then, and the link below opens with Issue ${CARRYOVER.issue}. Both share one claim, so a Moment can't be claimed twice. Copy this whole box into the chat once.</p>
 <textarea readonly style="width:100%;height:220px;font:11px monospace">${esc(carryList)}</textarea>`, 200);
 }
 
