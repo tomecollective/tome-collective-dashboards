@@ -43,6 +43,12 @@ verbatim from tome-tcg's live code rather than reinvented.
   JustTCG's API on Dec 13, 2025 - there's no backfill available from
   JustTCG or anywhere else. Same honest limitation as Top Shot's low-ask
   history.
+- **One Piece sets have two records**: JustTCG added set codes to One Piece
+  ids in December 2026, so earlier history sits under the id without the code
+  (`set:one-piece-card-game:two-legends-...`) and later history under the id
+  with it (`op08-two-legends-...`). `/api/sets/:id/history` joins the two when
+  it answers, adding them on Dec 3-8, 2026, when JustTCG had each set's cards
+  split across both ids. Do not delete the older records.
 - **`set_value_usd` is Optional** per JustTCG's schema - not guaranteed on
   every set. Sets without it are skipped during snapshotting (not written
   with a misleading `$0`) and tracked in the `skippedNoValue` count the

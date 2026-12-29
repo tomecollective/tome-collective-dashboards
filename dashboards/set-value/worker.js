@@ -117,6 +117,26 @@ function indexKey(game) {
   return `index:${game}`;
 }
 
+// In December 2026 JustTCG put set codes in front of One Piece names and ids ("two-legends-..." became
+// "op08-two-legends-..."). Records are keyed by set id, so each One Piece set started a second record and its
+// earlier history stayed under the id without the code. Returns that earlier id, or null when there is none.
+// Same rule as listId() in index.html.
+function earlierSetId(game, setId) {
+  if (game !== "one-piece-card-game") return null;
+  const bare = setId.replace(/^(?:(?:op|eb|prb)\d+-)+/, "");
+  return bare && bare !== setId ? bare : null;
+}
+
+// One history from both records: every stored date once, oldest first. JustTCG moved the cards over between Dec 3
+// and Dec 8, so for those days each id held only part of a set (EB02 and OP09 most of all). On a date in both
+// records the set's cost is therefore the sum of the two.
+// Read-only: nothing is written back, and days with no record stay out.
+function joinHistory(earlier, current) {
+  const byDate = new Map(earlier.map((point) => [point.date, point.value]));
+  for (const { date, value } of current) byDate.set(date, Math.round(((byDate.get(date) || 0) + value) * 100) / 100);
+  return [...byDate].map(([date, value]) => ({ date, value })).sort((a, b) => a.date.localeCompare(b.date));
+}
+
 async function snapshotSetValues(env, game) {
   const kv = env.SET_VALUE_KV;
   const sets = await fetchSetsForGame(env, game);
@@ -325,7 +345,10 @@ async function handleRequest(request, env) {
     const raw = await env.SET_VALUE_KV.get(setKey(game, setId));
     if (!raw) return Response.json({ error: "Set not found." }, { status: 404 });
     const record = JSON.parse(raw);
-    return Response.json({ id: record.id, name: record.name, history: record.history });
+    const earlierId = earlierSetId(game, setId);
+    const earlierRaw = earlierId ? await env.SET_VALUE_KV.get(setKey(game, earlierId)) : null;
+    const history = earlierRaw ? joinHistory(JSON.parse(earlierRaw).history || [], record.history) : record.history;
+    return Response.json({ id: record.id, name: record.name, history });
   }
 
   return new Response("tome-set-value: Cost to Complete indexer", { status: 200 });
