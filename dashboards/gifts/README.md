@@ -57,6 +57,18 @@ Dec 28** (`GIFTS_CARRYOVER_CUTOFF`) moves to Issue 100:
 - The admin page lists every Issue 100 carryover link at the bottom, in one box to copy.
   Player names still come from `GIFT_LABELS` under the original id, so no secret changes.
 
+## Three Commons a day (Issues 102 to 104)
+
+The nine held Moments are given away three a day from Dec 31 to Jan 2, named with their serial
+numbers in the Fast Break section of Tome Sports. `DAILY` in `moments.js` sets each one's new
+issue, date and label.
+
+- Each opens at 12:00 a.m. Central on its new date through its `/g/r-…` link. Its old link stays closed.
+- The page names the player and serial instead of saying "You found".
+- The claim row is still keyed on the original id (`93-C`), stored with the new issue number,
+  and the limit is one per reader per new issue.
+- The admin page shows each new link under the old one. Links close on `GIFTS_CLOSE_DATE`.
+
 ## Claim links
 
 ```

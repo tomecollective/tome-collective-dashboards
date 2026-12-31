@@ -29,7 +29,7 @@
 // Vars (wrangler.toml): BEEHIIV_PUBLICATION_ID, LIMIT_SCOPE (issue | run | none),
 //   SUBSCRIBE_URL, GIFTS_CLOSE_DATE, BEEHIIV_API_BASE (tests only).
 
-import { MOMENTS, DEFAULT_CLOSE_DATE, CARRYOVER } from './moments.js';
+import { MOMENTS, DEFAULT_CLOSE_DATE, CARRYOVER, DAILY } from './moments.js';
 
 const TZ = 'America/Chicago';
 const SUB_ID_RE = /^sub_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,6 +80,13 @@ const canCarry = (env, m) => inCarryRange(m) && carryIds(env).has(m.id);
 function carryView(m) {
   return { ...m, linkId: `R-${m.id}`, issue: CARRYOVER.issue, date: CARRYOVER.date, carry: true, fromIssue: m.issue };
 }
+// One of the Commons named in the newsletter: same claim row, but opened by its R- link
+// under a new issue and date (see DAILY in moments.js). carry marks it as a second link, so
+// the closed state of the old link doesn't apply to it.
+const isDaily = m => !!m && Object.hasOwn(DAILY, m.id);
+function dailyView(m) {
+  return { ...m, ...DAILY[m.id], linkId: `R-${m.id}`, carry: true, daily: true, fromIssue: m.issue };
+}
 async function momentForSlug(env, slug) {
   const s = String(slug || '').toLowerCase();
   const dash = s.lastIndexOf('-');
@@ -87,8 +94,9 @@ async function momentForSlug(env, slug) {
   const idPart = s.slice(0, dash).toUpperCase();
   if (idPart.startsWith('R-')) {
     const base = BY_ID.get(idPart.slice(2));
-    if (!canCarry(env, base)) return null;
-    return secretEquals(await slugFor(env, idPart), s) ? carryView(base) : null;
+    if (!isDaily(base) && !canCarry(env, base)) return null;
+    if (!secretEquals(await slugFor(env, idPart), s)) return null;
+    return isDaily(base) ? dailyView(base) : carryView(base);
   }
   const m = BY_ID.get(idPart);
   if (!m) return null;
@@ -125,6 +133,7 @@ function labels(env) {
   catch (e) { return {}; }
 }
 function describe(m, env, withPlayer) {
+  if (m.daily) return `${m.tier}: ${m.label}`;   // named in the newsletter, so always shown
   const who = withPlayer ? labels(env)[m.id] : null;
   const tier = m.tier === 'Test' ? 'Test Moment' : `${m.tier} Moment`;
   return who ? `${tier}: ${who}` : tier;
@@ -184,7 +193,7 @@ async function notify(env, m, claim, origin) {
   if (!env.GIFTS_DISCORD_WEBHOOK_URL) return false;
   const uname = claim.username.replace(/([_*~`|\\])/g, '\\$1');
   const content = [
-    `🎁 **${m.id === 'TEST' ? 'Test link' : `Issue ${m.issue} · ${m.id}${m.carry ? ` (moved from Issue ${m.fromIssue})` : ''}`}** (${describe(m, env, true)}) was claimed by **${uname}** at ${fmtCentral(claim.claimed_at)}.`,
+    `🎁 **${m.id === 'TEST' ? 'Test link' : `Issue ${m.issue} · ${m.id}${m.daily ? ' (Fast Break section)' : m.carry ? ` (moved from Issue ${m.fromIssue})` : ''}`}** (${describe(m, env, true)}) was claimed by **${uname}** at ${fmtCentral(claim.claimed_at)}.`,
     `Gift it on Top Shot to that username, then mark it gifted on the claims page: ${origin}/admin`,
   ].join('\n');
   try {
@@ -244,7 +253,7 @@ function claimForm(m, env, slug, sid, error, uname = '') {
   const limit = limitSentence(env, m);
   return page('Claim a Top Shot Moment', `<div class="card">
 <p class="kicker">${esc(issueKicker(m))}</p>
-<h1>You found a ${esc(describe(m, env, false))}</h1>
+<h1>${m.daily ? esc(describe(m, env, false)) : `You found a ${esc(describe(m, env, false))}`}</h1>
 <p>Enter your NBA Top Shot username and it's yours. Witty sends the Moment to that username on Top Shot by hand.</p>
 ${error ? `<p class="err">${esc(error)}</p>` : ''}
 <form method="post" action="/g/${esc(slug)}">
@@ -263,14 +272,14 @@ ${error ? `<p class="err">${esc(error)}</p>` : ''}
 async function gate(env, m, sid, now) {
   if (now < opensAt(m))
     return messageCard(issueKicker(m), 'Not open yet',
-      `<p>This Moment opens with Issue ${m.issue} on ${esc(fmtDay(m.date))}.</p>`, 403);
+      `<p>${m.daily ? esc(describe(m, env, false)) : 'This Moment'} opens with Issue ${m.issue} on ${esc(fmtDay(m.date))}.</p>`, 403);
   if (now > closesAt(env))
     return messageCard(issueKicker(m), 'The gift run has ended',
       '<p>Thank you for reading Tome Sports.</p>', 410);
   const claim = await getClaim(env, m.id);
   if (claim)
     return messageCard(issueKicker(m), 'Already claimed',
-      `<p>Another reader claimed this ${esc(describe(m, env, false))} at ${esc(fmtCentral(claim.claimed_at))}.</p>` +
+      `<p>Another reader claimed ${m.daily ? '' : 'this '}${esc(describe(m, env, false))} at ${esc(fmtCentral(claim.claimed_at))}.</p>` +
       (m.issue && m.issue < 100 && now < carryCutoff(env) ? '<p>More Moments are hidden in the issues ahead, in new spots each day.</p>' : ''), 409);
   if (heldBack(env, m, now))
     return messageCard(issueKicker(m), 'This link has closed',
@@ -320,7 +329,7 @@ async function handleClaimPost(request, env, ctx, slug, url) {
   const used = await readerUsedLimit(env, scope, g.subId, uname);
   if (used)
     return messageCard(issueKicker(m), 'You already have one',
-      `<p>${esc(limitSentence(env, m))} You claimed ${esc(used)} already, so this one stays open for another reader.</p>`, 409);
+      `<p>${esc(limitSentence(env, m))} You claimed ${esc(DAILY[used] ? DAILY[used].label : used)} already, so this one stays open for another reader.</p>`, 409);
 
   const claim = { moment_id: m.id, issue: m.issue, tier: m.tier, username: uname, sub_id: g.subId, claimed_at: new Date().toISOString() };
   const stmts = [env.GIFTS_DB.prepare(
@@ -336,17 +345,17 @@ async function handleClaimPost(request, env, ctx, slug, url) {
     // Lost a race: either someone claimed this Moment first, or this reader just claimed another.
     const now = await getClaim(env, m.id);
     if (now) return messageCard(issueKicker(m), 'Already claimed',
-      `<p>Another reader claimed this ${esc(describe(m, env, false))} a moment before you.</p>`, 409);
+      `<p>Another reader claimed ${m.daily ? '' : 'this '}${esc(describe(m, env, false))} a moment before you.</p>`, 409);
     const usedNow = await readerUsedLimit(env, scope, g.subId, uname);
     if (usedNow) return messageCard(issueKicker(m), 'You already have one',
-      `<p>${esc(limitSentence(env, m))} You claimed ${esc(usedNow)} already.</p>`, 409);
+      `<p>${esc(limitSentence(env, m))} You claimed ${esc(DAILY[usedNow] ? DAILY[usedNow].label : usedNow)} already.</p>`, 409);
     console.error('claim insert failed', e && e.message);
     return messageCard(issueKicker(m), 'Try again in a minute', '<p>Nothing was claimed. Please go back and try again.</p>', 503);
   }
   await logAction(env, m.id, 'claimed', m.carry ? `${uname} (via Issue ${m.issue} link)` : uname);
   ctx.waitUntil(notify(env, m, claim, url.origin));
   return messageCard(issueKicker(m), 'It\'s yours',
-    `<p>You claimed the ${esc(describe(m, env, true))}. Witty will send it on Top Shot to <strong>${esc(uname)}</strong>. Gifts go out by hand, so give it a little time to arrive.</p>` +
+    `<p>You claimed ${m.daily ? '' : 'the '}${esc(describe(m, env, true))}. Witty will send it on Top Shot to <strong>${esc(uname)}</strong>. Gifts go out by hand, so give it a little time to arrive.</p>` +
     '<p class="muted">Thanks for reading Tome Sports.</p>');
 }
 
@@ -364,9 +373,10 @@ async function adminRows(env, origin) {
     rows.push({
       id: m.id, issue: m.issue, date: m.date, tier: m.tier, player: lab[m.id] || null,
       link: `${origin}/g/${await slugFor(env, m.id)}?sid={{api_subscription_id}}`,
-      issue100_link: canCarry(env, m) ? `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` : null,
+      daily: isDaily(m) ? { ...DAILY[m.id], link: `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` } : null,
+      issue100_link: canCarry(env, m) && !isDaily(m) ? `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` : null,
       claimed_in_issue: c ? c.issue : null,
-      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : (movedAway(env, m, now) ? 'moved' : heldBack(env, m, now) ? 'held' : 'open'),
+      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : (movedAway(env, m, now) ? 'moved' : heldBack(env, m, now) ? (isDaily(m) && now >= opensAt(DAILY[m.id]) ? 'open' : 'held') : 'open'),
       username: c ? c.username : null, sub_id: c ? c.sub_id : null,
       claimed_at: c ? c.claimed_at : null, gifted_at: c ? c.gifted_at : null, notified: c ? !!c.notified : null,
     });
@@ -392,7 +402,7 @@ ${action === 'reopen' ? `onclick="return confirm('Reopen ${esc(r.id)}? The claim
 <td>${r.username ? `<strong>${esc(r.username)}</strong><br><span class="muted">${esc(r.sub_id)}</span>` : ''}</td>
 <td>${r.status === 'claimed' ? btn(r, 'gifted', 'Mark gifted') : ''}${r.status === 'gifted' ? btn(r, 'ungifted', 'Undo gifted', true) : ''}
 ${(r.status === 'claimed' || r.status === 'gifted') ? ' ' + btn(r, 'reopen', 'Reopen', true) : ''}</td>
-<td><code>${esc(r.link)}</code>${r.issue100_link ? `<br><span class="muted">Issue ${CARRYOVER.issue} link (one of the Moments that move):</span><br><code>${esc(r.issue100_link)}</code>` : ''}</td></tr>`).join('');
+<td><code>${esc(r.link)}</code>${r.issue100_link ? `<br><span class="muted">Issue ${CARRYOVER.issue} link (one of the Moments that move):</span><br><code>${esc(r.issue100_link)}</code>` : ''}${r.daily ? `<br><span class="muted">Issue ${r.daily.issue} link, opens ${esc(r.daily.date.slice(5))} (${esc(r.daily.label)}). The link above stays closed:</span><br><code>${esc(r.daily.link)}</code>` : ''}</td></tr>`).join('');
   const carryList = rows.filter(r => r.issue100_link).map(r =>
     `${r.id} | ${r.status} | ${r.issue100_link}`).join('\n');
   return page('Gift claims', `<p class="kicker">Issue 100 countdown</p><h1>Gift claims</h1>

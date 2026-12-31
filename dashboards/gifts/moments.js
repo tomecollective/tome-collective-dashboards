@@ -5,7 +5,8 @@
 // Each Moment opens at 12:00 a.m. Central on its issue date. Ids match the
 // [[GIFT 91-A]] ... [[GIFT 100-C]] placeholders in the Issue 100 plan.
 //
-// This repo is public, so nothing here names a player or gives a link. The
+// This repo is public, so nothing here gives a link, and no hidden Moment is named
+// (the DAILY list at the bottom is the exception: those are named in the newsletter). The
 // claim links carry a token derived from the GIFTS_LINK_SECRET secret (see
 // worker.js), and player names come from the optional GIFT_LABELS secret.
 
@@ -72,4 +73,24 @@ export const CARRYOVER = {
   // its old link closes, it gets no Issue 100 link, and it stays unclaimed for
   // a later giveaway. Override with the GIFTS_CARRYOVER_IDS var (comma list).
   ids: ['95-A', '96-A', '97-A', '98-A', '99-A', '91-A', '92-A', '94-A', '93-B', '94-B'],
+};
+
+// Three Commons a day, named openly in the Fast Break section of Tome Sports (David,
+// Dec 31: "can we use those claim links again? but make it clear"). These are the nine
+// Moments held back from Issue 100. Each opens at midnight Central on its new date through
+// its "R-" link (id "R-93-C"), and the old link stays closed. The claim row is still keyed on
+// the original id, so a Moment can only be claimed once, and the one-per-reader limit
+// counts under the new issue.
+export const DAILY = {
+  '93-C': { issue: 102, date: '2026-12-31', label: 'Scottie Barnes, #2375/4000' },
+  '92-C': { issue: 102, date: '2026-12-31', label: 'Tyler Herro, #2223/4000' },
+  '96-B': { issue: 102, date: '2026-12-31', label: 'Sabrina Ionescu, #367/4000' },
+
+  '92-B': { issue: 103, date: '2027-01-01', label: 'Pascal Siakam, #3478/4000' },
+  '94-C': { issue: 103, date: '2027-01-01', label: 'Josh Giddey, #168/4000' },
+  '97-B': { issue: 103, date: '2027-01-01', label: 'Gabby Williams, #658/4000' },
+
+  '99-B': { issue: 104, date: '2027-01-02', label: 'Jalen Duren, #1186/4000' },
+  '98-B': { issue: 104, date: '2027-01-02', label: 'Jeremiah Fears, #1992/4000' },
+  '95-B': { issue: 104, date: '2027-01-02', label: 'Marina Mabrey, #3305/4000' },
 };
