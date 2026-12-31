@@ -90,4 +90,5 @@ const STORIES = [
   { id:"s1d", season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
   { id:"s1e", season:"2027-Q1", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
 ];
-const SECRET = { id:"tome", city:"Tome Collective", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
+/* The secret sixth Storybook card, earned by filling the binder. */
+const SECRET = { id:"tome", city:"The Whole Story", line:"All 30 cities", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };

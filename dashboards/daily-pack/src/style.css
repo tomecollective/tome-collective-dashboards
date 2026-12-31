@@ -60,7 +60,6 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .pocket .x{position:absolute;right:0;bottom:0;background:var(--gold);border:2.5px solid var(--ink);border-radius:99px;font:600 14px/21px Fredoka,sans-serif;min-width:27px;padding:0 5px;color:var(--ink);z-index:2}
 .tales{background:#2B1650;color:var(--cream);padding:18px 16px 20px}.thead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-weight:600;margin-bottom:4px}.thead h2{font-size:23px}.tales p{font-size:15px;line-height:1.4;margin-bottom:14px}
 .tpockets{display:flex;flex-wrap:wrap;justify-content:center;gap:12px}.tpockets .pocket{width:calc((100% - 24px)/3);max-width:190px;background:#3B2269}.tpockets .pocket.empty b{font-size:40px}
-.secretrow{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;align-items:center}
 .old{display:grid;gap:12px;margin-bottom:24px}
 .oldb{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center;text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%}
 .spine{width:46px;height:66px;border:4px solid var(--ink);border-radius:8px;background:linear-gradient(90deg,var(--ink) 0 9px,var(--sc,#0D7959) 9px)}
@@ -141,7 +140,7 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
   .cols{grid-template-columns:repeat(2,minmax(0,1fr))}.cols .wide{grid-column:1/-1}
   .book{padding:22px 24px 26px}.sheets{grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);gap:12px}.rings{display:block;border-radius:12px;background:radial-gradient(circle at 50% 50%,#C9D6DB 0 9px,var(--ink) 9.5px 13px,transparent 13.5px) 0 0/34px 92px,#0A5A42}.pockets{gap:13px 11px}
   .playgrid{grid-template-columns:minmax(0,560px) minmax(0,1fr)}.playgrid .court{height:min(66vh,560px)}.ranks{max-height:470px}
-  .tpockets .pocket{width:calc((100% - 48px)/5)}
+  .tpockets .pocket{width:calc((100% - 60px)/6)}
   .old{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:400px){.pslot{grid-template-columns:44px minmax(0,1fr) auto}.btn.small{padding:9px 12px}}
