@@ -22,7 +22,7 @@ const CONFIG = {
   // Rewards for coming back, all in the game only. pack and rare count days in a row, foil counts every day the daily pack is opened, and all three repeat.
   STREAK: { pack: 5, foil: 7, rare: 15 },
   // The game and the weekly leaderboard. How it plays is in src/round.js.
-  GAME: "Buckets",
+  GAME: "Shot Clock",
   // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once. First place also gets firstStory Storybook packs.
   BOARD: { show: 25, firstStory: 1, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
@@ -91,7 +91,8 @@ const STORIES = [
   { id:"s1d", season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
   { id:"s1e", season:"2027-Q1", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
 ];
-const SECRET = { id:"tome", city:"Tome Collective", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
+/* The secret sixth Storybook card, earned by filling the binder. */
+const SECRET = { id:"tome", city:"The Whole Story", line:"All 30 cities", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
 /* ---------- Game rules. No drawing here, so the tests can run this file by itself. ---------- */
 const CARD_IDS = CAST.flatMap(c => RARITIES.map(r => c.id + "-" + r));
 const castById = Object.fromEntries(CAST.map(c => [c.id, c]));

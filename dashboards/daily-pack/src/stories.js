@@ -38,11 +38,16 @@ const SCENE = {
     + [[125, 12, 9], [112, 60, 5], [140, 98, 5], [100, 150, 6], [152, 160, 5], [84, 226, 6], [166, 222, 6]].map(([x, y, r]) => spark(x, y, r)).join("")
     + `<path d="M0 258H250V350H0Z" fill="#3B3F94"/><path d="M0 258H250" stroke="${INK}" stroke-width="4"/>` + [[125, 274, 74], [84, 290, 52], [172, 292, 46], [40, 276, 34], [214, 276, 32]].map(([x, y, w]) => `<path d="M${x - w / 2} ${y}h${w}" stroke="#FFD27A" stroke-width="5" stroke-linecap="round" opacity=".7"/>`).join("") + `<path d="M-4 306Q125 280 254 306V354H-4Z" fill="#C9B6DE" stroke="${INK}" stroke-width="4"/><path d="M20 316H66M92 308H150M176 314H232M44 330H110M136 328H206" stroke="#9A84B8" stroke-width="3" stroke-linecap="round"/>`
     + glow(72, 208, 96, "gw", .8) + glow(188, 180, 92, "gp", .8) + put("nol", 88, 122, .74, 3) + put("sat", -10, 142, .82, -5) + tipoff(60, 104) + confetti("c5", 24, ["#5B7BE8", "#fff", "#F2503B", "#FFD23F"], 20, 200),
+  tome: () => `<rect width="250" height="350" fill="#0A5A44"/>` + rays(125, 214, 22, 360, "#12866A", .95) + glow(125, 206, 150, "gy", .95) + scatter("w1", 30, r => spark(Math.round(r() * 250), Math.round(r() * 180), +(2 + r() * 4).toFixed(1), r() < .5 ? "#fff" : "#FFE27A")).replace(/undefined/g, "")
+    + [["bos", 14, 18, -10], ["mia", 60, 4, 4], ["nyc", 106, 2, 5], ["phi", 153, 8, 6], ["chi", 13, 74, -6], ["hou", 186, 74, 8], ["sac", 14, 130, -8], ["okc", 184, 132, 6]].map(([id, x, y, a]) => put(id, x, y, .27, a)).join("")
+    + T("translate(50 58) scale(.75)", CREST) + T("translate(-9 164) scale(1.34 .98)", book(SECRET)) + confetti("cw", 30, ["#FFB515", "#fff", "#7DF0B8", "#FF9CC2", "#8FE3FF"], 10, 200),
 };
-function storySVG(id) {
-  const s = storyById[id.split("-")[0]], u = "st" + ++uid, [a, b] = s.cities, size = fit(s.title, 172, 27);
-  return `<svg class="cardsvg" viewBox="0 0 250 350" role="img" aria-label="${esc(`${s.title}, ${a} and ${b}, ${s.date}, Storybook card ${cardNo(id)}`)}"><clipPath id="${u}"><rect x="9" y="9" width="232" height="332" rx="14"/></clipPath>
-<rect x="3" y="3" width="244" height="344" rx="20" fill="url(#rb)" stroke="${INK}" stroke-width="6"/><g clip-path="url(#${u})">${SCENE[s.id]()}<rect width="250" height="350" fill="url(#etch)" opacity=".2"/></g><rect x="9" y="9" width="232" height="332" rx="14" fill="none" stroke="#fff" stroke-width="2.500" opacity=".9"/>
+function fullArt(scene, title, line, foot, label) { // the frame every Storybook card shares
+  const u = "st" + ++uid;
+  return `<svg class="cardsvg" viewBox="0 0 250 350" role="img" aria-label="${esc(label)}"><clipPath id="${u}"><rect x="9" y="9" width="232" height="332" rx="14"/></clipPath>
+<rect x="3" y="3" width="244" height="344" rx="20" fill="url(#rb)" stroke="${INK}" stroke-width="6"/><g clip-path="url(#${u})">${SCENE[scene]()}<rect width="250" height="350" fill="url(#etch)" opacity=".2"/></g><rect x="9" y="9" width="232" height="332" rx="14" fill="none" stroke="#fff" stroke-width="2.500" opacity=".9"/>
 <path d="M208 6h24v40l-12-10l-12 10Z" fill="url(#rb)" stroke="${INK}" stroke-width="3.500" stroke-linejoin="round"/>${star(220, 20, 8, "#fff", 2.5)}
-<text x="125" y="304" text-anchor="middle" class="ct out" font-size="${size}">${esc(s.title)}</text><text x="125" y="321" text-anchor="middle" class="cb line" font-size="12.500">${esc(`${a} and ${b}`)}</text><text x="125" y="335" text-anchor="middle" class="cb line" font-size="10.500">${esc(s.date)}  ·  ${cardNo(id)}/${CARD_IDS.length}</text></svg>`;
+<text x="125" y="304" text-anchor="middle" class="ct out" font-size="${fit(title, 172, 27)}">${esc(title)}</text><text x="125" y="321" text-anchor="middle" class="cb line" font-size="12.500">${esc(line)}</text><text x="125" y="335" text-anchor="middle" class="cb line" font-size="10.500">${esc(foot)}</text></svg>`;
 }
+function storySVG(id) { const s = storyById[id.split("-")[0]], pair = s.cities.join(" and "); return fullArt(s.id, s.title, pair, `${s.date}  ·  ${cardNo(id)}/${CARD_IDS.length}`, `${s.title}, ${pair}, ${s.date}, Storybook card ${cardNo(id)}`); }
+const secretSVG = () => fullArt("tome", SECRET.city, SECRET.line, `Secret card  ·  ${CARD_IDS.length + 6}/${CARD_IDS.length}`, `${SECRET.city}, secret Storybook card`);
