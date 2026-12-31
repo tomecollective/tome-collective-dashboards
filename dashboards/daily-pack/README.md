@@ -14,7 +14,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   cities and a date, never the result). About 1 in 20 city cards is foil. Foils are counted separately, sit on top
   of the regular card in the binder and are never spent on exchanges.
 - **Buckets:** four 15-second quarters, each faster. Every 50 points adds ten seconds of overtime, and each
-  overtime is faster than the last. A ball that isn't caught cleanly bounces off the rim.
+  overtime is faster than the last. Everything but gold falls straight until then. Lights change with each stretch. A ball that isn't caught cleanly bounces off the rim.
 - **Scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly
   board, so a player has seven scores a week at most and nothing is added up. The page sends the moves, and the
   Worker replays the round and works out the score itself. Bonus packs go by each player's highest place, once.

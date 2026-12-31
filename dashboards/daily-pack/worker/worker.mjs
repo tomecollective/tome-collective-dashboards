@@ -194,10 +194,11 @@ function exchange(S, r, rnd = Math.random) { // spares become a one-card pack: a
 /* ---------- The game: catch basketballs in the hoop, against the clock. Pure rules: the same seed and the same moves always give the same score,
    so the server can replay a round and check it. No sin or cos here: they can differ between browsers. ---------- */
 const HOOP = { tps: 60, line: .86, speed: 2.6, half: .125, clean: .098, rim: .165, hops: 2, // half: how wide the rim is drawn. Inside "clean" the ball drops in; out to "rim" it bounces, up to "hops" times.
-  quarter: 15, quarters: 4, rush: 10, every: 50, more: 10, faster: .9, // every 50 points earns 10 more seconds, and each overtime takes a tenth off the times below
+  quarter: 15, quarters: 4, rush: 10, every: 50, more: 10, faster: .88, // every 50 points earns 10 more seconds, and each overtime takes 12 percent off the times below
    basket: 2, gold: 3, cost: { whistle: 1, brick: 2, ice: 0 }, freeze: 60 };
-/* The pace of each stretch: ticks to fall, ticks between drops, the share of whistles, bricks and ice, then the share of balls that slant and that wiggle. The fifth one is the last ten seconds, and overtimes speed up from there. */
-const PACE = [[142, 52, .14, 0, 0, 0, 0], [120, 45, .13, .08, 0, .4, .15], [101, 38, .12, .11, .06, .4, .3], [86, 32, .13, .14, .08, .5, .35], [68, 27, .14, .16, .09, .5, .35]];
+/* The pace of each stretch: ticks to fall, ticks between drops, then the share of whistles, bricks and ice. The fifth one is the last ten seconds, and overtimes speed up from there.
+   Everything but gold falls straight down until overtime. From then on things slant and wiggle, more so in each one. */
+const PACE = [[142, 52, .14, 0, 0], [120, 45, .13, .08, 0], [101, 38, .12, .11, .06], [86, 32, .13, .14, .08], [68, 27, .14, .16, .09]];
 const LAST = HOOP.quarter * HOOP.quarters * HOOP.tps; // when the fourth quarter ends
 const LONGEST = HOOP.tps * 240;
 const overtimeNo = R => R.t < LAST ? 0 : 1 + Math.floor((R.t - LAST) / (HOOP.more * HOOP.tps));
@@ -211,14 +212,12 @@ const placeOf = (i, t) => { const u = (t - i.t0) / i.T, k = Math.min(u, 1), x = 
   return i.hop ? { u, x, y: HOOP.line - i.h * 4 * u * (1 - u) } : { u, x: x + (i.w ? i.w * swing(k * i.n) : 0), y: -.06 + (HOOP.line + .06) * (u * .6 + u * u * .4) }; };
 const good = i => i.k === "ball" || i.k === "gold";
 function drop(R) {
-  const [fall0, gap0, w, b, c, slant, wiggle] = PACE[paceNo(R)]; let f = 1; for (let n = Math.min(9, overtimeNo(R)); n > 0; n--) f *= HOOP.faster; dropOne(R, fall0 * f, gap0 * f, w, b, c, slant, wiggle);
-}
-function dropOne(R, fall, gap, w, b, c, slant, wiggle) {
+  let [fall, gap, w, b, c] = PACE[paceNo(R)]; const ot = overtimeNo(R); for (let n = Math.min(9, ot); n > 0; n--) { fall *= HOOP.faster; gap *= HOOP.faster; }
   const q = dice(R), k = q < .1 ? "gold" : q < .1 + w ? "whistle" : q < .1 + w + b ? "brick" : q < .1 + w + b + c ? "ice" : "ball", x = .1 + dice(R) * .8;
   const i = { k, t0: R.t, T: fall * (.9 + dice(R) * .2), lx: x, sx: x, w: 0, n: 2, a: dice(R) * 6 - 3, hop: 0 };
   if (k === "gold") { i.sx = x < .5 ? Math.min(.96, x + .42 + dice(R) * .4) : Math.max(.04, x - .42 - dice(R) * .4); i.T *= .86; } // cuts across the court
-  else if (k === "brick") i.T *= .8;
-  else { if (dice(R) < slant) i.sx = Math.max(.06, Math.min(.94, x + (dice(R) - .5) * .7)); if (dice(R) < wiggle) { i.w = (.05 + dice(R) * .07) * (x < .2 || x > .8 ? .5 : 1); i.n = 2 + Math.floor(dice(R) * 2) * 2; } }
+  else { if (k === "brick") i.T *= .8;
+    if (ot) { const wild = Math.min(.9, .35 + .15 * ot); if (dice(R) < wild) i.sx = Math.max(.06, Math.min(.94, x + (dice(R) - .5) * .7)); if (dice(R) < wild) { i.w = (.05 + dice(R) * .07) * (x < .2 || x > .8 ? .5 : 1); i.n = 2 + Math.floor(dice(R) * 2) * 2; } } }
   R.items.push(i); R.next = R.t + Math.round(gap * (.85 + dice(R) * .3));
 }
 function bounce(R, i, off) { // off the rim, up, and down again on the side it hit
