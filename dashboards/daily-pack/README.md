@@ -1,4 +1,4 @@
-# Playbook, the daily pack game (the hoop game inside it is Buckets)
+# Playbook, the daily pack game (the hoop game inside it is Shot Clock)
 
 `tome-daily-pack` Worker: a free collecting game. Readers open a pack a day, fill a 120-card binder each
 quarter and play a short hoop game. Unlisted test version: the page asks search engines not to list it.
@@ -17,7 +17,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   spares) has a 10% chance of a card one rarity up. For legendaries that's a Storybook card they don't have.
 - **Coming back:** a bonus pack every 5 days in a row, a new foil every 7 days in all and a rare pack every 15 days
   in a row. A full binder brings the secret card and gold card backs.
-- **Buckets:** four 15-second quarters, each faster. Every 50 points adds ten seconds of overtime, and each
+- **Shot Clock:** four 15-second quarters, each faster. Every 50 points adds ten seconds of overtime, and each
   overtime is faster than the last. Everything but gold falls straight until then. Lights change and the crowd grows
   with each stretch. A ball that isn't caught cleanly bounces off the rim.
 - **Scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly

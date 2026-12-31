@@ -22,7 +22,7 @@ const CONFIG = {
   // Rewards for coming back, all in the game only. pack and rare count days in a row, foil counts every day the daily pack is opened, and all three repeat.
   STREAK: { pack: 5, foil: 7, rare: 15 },
   // The game and the weekly leaderboard. How it plays is in src/round.js.
-  GAME: "Buckets",
+  GAME: "Shot Clock",
   // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once. First place also gets firstStory Storybook packs.
   BOARD: { show: 25, firstStory: 1, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
