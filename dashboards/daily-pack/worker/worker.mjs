@@ -9,7 +9,9 @@ const CONFIG = {
   NAME_IDEAS: ["Playbook", "Full Court Press", "Rebound", "Hardcover Hoops", "Bookmarked"], // the test tools flip through these
   CARDS_PER_PACK: 5,
   // Pull rates per card, in percent. They must add up to 100.
-  RATES: { base: 55, uncommon: 27, rare: 13, legendary: 5 },
+  RATES: { base: 54, uncommon: 27, rare: 13, legendary: 5, story: 1 },
+  // How many cards in a hundred come out foil. Any city card in any of the four rarities can. The binder counts one of each card; foils are an extra layer on top.
+  FOIL: 5,
   // Spares of one rarity needed for a one-card pack of the same rarity. The card is random, so it may be another spare.
   EXCHANGE: { base: 10, uncommon: 5, rare: 2, legendary: 1 },
   SUBSCRIBER_EXTRA_PACK: true, // for paid subscribers
@@ -17,9 +19,10 @@ const CONFIG = {
   FIRST_SEASON: "2027-Q1",    // days before this quarter count toward it (a preseason)
   // Day streaks. Rewards are in the game only.
   STREAK: { foil: 3, foilRepeats: true, secret: 7, goldBack: 30 },
-  // The two games and the weekly leaderboards. How each game plays is in src/round.js.
-  GAME_NAMES: { hoop: "Buckets", book: "Page Turner" },
-  BOARD: { countDays: 5, show: 25, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] }, // best five days of the week count; bonus packs by place
+  // The game and the weekly leaderboard. How it plays is in src/round.js.
+  GAME: "Buckets",
+  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once.
+  BOARD: { show: 25, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
@@ -32,6 +35,7 @@ const RARITY = {
   uncommon:  { label: "Uncommon",   color: "#4FD6A0", pips: 2 },
   rare:      { label: "Rare",       color: "#9C8BFF", pips: 3 },
   legendary: { label: "Legendary", color: "#FFB515", pips: 4 },
+  story:     { label: "Storybook", color: "#FF6F91", pips: 1 }, // the special cards below: outside the 120, one design each
 };
 /* The 30 cards. The card shows only the city; "what" is a note for us and never appears on the page.
    a = main color, b = light color, c and d = accents, bg and bg2 = card backgrounds.
@@ -62,7 +66,7 @@ const CAST = [
   { id:"pdx", city:"Portland",      what:"trail sign", a:"#B9793F", b:"#E9B878", c:"#FFD94A", d:"#4E8F5B", bg:"#A9D9F5", bg2:"#FFD0B0", hr:170 },
   { id:"slc", city:"Utah",          what:"saxophone",         a:"#FFB93B", b:"#FFE59A", c:"#FFFFFF", d:"#C67A14", bg:"#FF9F90", bg2:"#BFE3FF", hr:150, metal:"platinum" },
   // West coast
-  { id:"sfo", city:"Bay Area",      what:"warrior helmet",    a:"#C9A063", b:"#F2DCA6", c:"#EF5B5B", d:"#8B6A3A", bg:"#F5B5D8", bg2:"#A9E6DC", hr:170 },
+  { id:"sfo", city:"Golden State",      what:"warrior helmet",    a:"#C9A063", b:"#F2DCA6", c:"#EF5B5B", d:"#8B6A3A", bg:"#F5B5D8", bg2:"#A9E6DC", hr:170 },
   { id:"lax", city:"Los Angeles",   what:"clipper ship",      a:"#A5623A", b:"#FFF8E4", c:"#3FA6C9", d:"#7A4A24", bg:"#FFDF7E", bg2:"#FFB9A8", hr:180, keepB:true },
   { id:"hwd", city:"Los Angeles",   what:"lake with a canoe", a:"#38AFC4", b:"#A6E9EE", c:"#E9573F", d:"#3F9A63", bg:"#FFC3A0", bg2:"#D3EE9A", hr:140 },
   { id:"phx", city:"Phoenix",       what:"sun and cactus",    a:"#FFC933", b:"#FFE98F", c:"#FF9A2E", d:"#3F9F74", bg:"#8FD8F0", bg2:"#FFC0B8", hr:-70, metal:"platinum" },
@@ -75,12 +79,24 @@ const CAST = [
   { id:"sat", city:"San Antonio",   what:"cowboy boot and spur",     a:"#B26A3C", b:"#E8B27A", c:"#C9D6DB", d:"#6E3F22", bg:"#9BE3D3", bg2:"#FFD98A", hr:160 },
 ];
 CAST.sort((x, y) => x.city < y.city ? -1 : x.city > y.city ? 1 : 0); // the binder and the card numbers run from A to Z
+/* Five special cards a season: full-art matchups that mark a real game. Facts only: two cities and a date, never who won.
+   Each one has its own drawing in src/art.js under the same id. A new season needs five new lines here and five new drawings.
+   Schedule checked Dec 31, 2026: nba.com key dates, and Yahoo Sports for January 1. */
+const STORIES = [
+  { id:"s1a", season:"2027-Q1", title:"Opening Night",   cities:["New York", "Philadelphia"],     date:"October 20, 2026" },
+  { id:"s1b", season:"2027-Q1", title:"Mexico City",     cities:["Denver", "Indiana"],            date:"November 7, 2026" },
+  { id:"s1c", season:"2027-Q1", title:"December Final",  cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
+  { id:"s1d", season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
+  { id:"s1e", season:"2027-Q1", title:"New Year's Day",  cities:["Dallas", "Houston"],            date:"January 1, 2027" },
+];
 const SECRET = { id:"tome", city:"Tome Collective", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
 /* ---------- Game rules. No drawing here, so the tests can run this file by itself. ---------- */
 const CARD_IDS = CAST.flatMap(c => RARITIES.map(r => c.id + "-" + r));
 const castById = Object.fromEntries(CAST.map(c => [c.id, c]));
+const storyById = Object.fromEntries(STORIES.map(s => [s.id, s]));
+const storiesOf = season => STORIES.filter(s => s.season === season).map(s => s.id + "-story");
 const rarityOf = id => id.split("-")[1];
-const cardNo = id => { const [c, r] = id.split("-"); return RARITIES.indexOf(r) * CAST.length + CAST.findIndex(x => x.id === c) + 1; };
+const cardNo = id => { const [c, r] = id.split("-"); if (r === "story") return CARD_IDS.length + 1 + storiesOf(storyById[c].season).indexOf(id); return RARITIES.indexOf(r) * CAST.length + CAST.findIndex(x => x.id === c) + 1; };
 
 const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: CONFIG.TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
 const dayKey = ms => { const p = Object.fromEntries(dayFmt.formatToParts(ms).map(x => [x.type, x.value])); return p.year + "-" + p.month + "-" + p.day; };
@@ -97,22 +113,21 @@ const seasonInfo = q => ({ key: q, no: qIndex(q) - qIndex(CONFIG.FIRST_SEASON) +
 const seasonEnd = q => { const n = +q.slice(6), y = +q.slice(0, 4); const next = n === 4 ? (y + 1) + "-01-01" : y + "-" + String(n * 3 + 1).padStart(2, "0") + "-01"; return addDays(next, -1); };
 
 const freshBinder = season => ({ season, cards: {}, secret: false });
-const freshRound = () => ({ starts: 0, done: false, score: 0 });
-const freshDay = d => ({ d, opened: { daily: false, subscriber: false, hoop: false, book: false }, rounds: { hoop: freshRound(), book: freshRound() } });
+const freshDay = d => ({ d, opened: { daily: false, subscriber: false, hoop: false }, round: { n: 0, best: 0 } }); // round: how many played today, and the best score
 const weekOf = day => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7)); // the Monday
-const freshWeek = k => ({ k, hoop: {}, book: {} }); // each game's scores by day
+const freshWeek = k => ({ k, days: {} }); // the best score of each day
 const freshState = day => ({ v: 1, offset: 0, subscriber: false, sound: false, cur: freshBinder(quarterOf(day)), shelf: [],
-  streak: { n: 0, last: "", best: 0 }, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, last: null, stats: { packs: 0, best: { hoop: 0, book: 0 } } });
-function mend(S) { // saves from before the leaderboard
-  if (!S.today.rounds) S.today = { ...freshDay(S.today.d), opened: { ...freshDay("").opened, daily: !!S.today.opened.daily, subscriber: !!S.today.opened.subscriber } };
-  if (!S.week || !S.week.hoop) S.week = freshWeek(weekOf(S.today.d)); S.due = S.due && S.due.hoop ? S.due : null; S.held = S.held || 0; S.last = S.last || null; if (!S.stats.best) S.stats = { packs: S.stats.packs, best: { hoop: 0, book: 0 } }; return S;
+  streak: { n: 0, last: "", best: 0 }, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, last: null, stats: { packs: 0, best: 0 } });
+function mend(S) { // saves from the earlier previews
+  if (!S.today.round) { const r = S.today.rounds?.hoop, o = S.today.opened; S.today = { ...freshDay(S.today.d), opened: { daily: !!o.daily, subscriber: !!o.subscriber, hoop: !!o.hoop }, round: { n: r?.done ? 1 : 0, best: r?.score || 0 } }; }
+  if (!S.week?.days) S.week = { k: weekOf(S.today.d), days: S.week?.hoop || {} }; if (!S.due?.days) S.due = null; S.held = S.held || 0; S.last = S.last?.score ? S.last : null; if (typeof S.stats.best !== "number") S.stats = { packs: S.stats.packs, best: S.stats.best?.hoop || 0 }; return S;
 }
 
 /* Moves the save to `day`: new packs each day, a new binder each season. */
 function rollTo(S, day) {
   let changed = false, newSeason = false;
   if (S.today.d !== day) { S.today = freshDay(day); changed = true; }
-  const k = weekOf(day); if (k !== S.week.k) { if (weekTotal(S.week, "hoop") || weekTotal(S.week, "book")) S.due = S.week; S.week = freshWeek(k); changed = true; } // due: a finished week whose place isn't settled yet
+  const k = weekOf(day); if (k !== S.week.k) { if (weekBest(S.week)) S.due = S.week; S.week = freshWeek(k); changed = true; } // due: a finished week whose place isn't settled yet
   const q = quarterOf(day);
   if (q !== S.cur.season) {
     if (Object.keys(S.cur.cards).length || S.cur.secret) { S.shelf.unshift(S.cur); newSeason = true; }
@@ -121,12 +136,16 @@ function rollTo(S, day) {
   return { changed, newSeason };
 }
 const liveStreak = S => S.streak.last && daysBetween(S.streak.last, S.today.d) <= 1 ? S.streak.n : 0;
-const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || ((k === "hoop" || k === "book") && S.today.rounds[k].done)) || (k === "held" && S.held > 0);
-const packsReady = S => ["daily", "subscriber", "hoop", "book", "held"].filter(k => packReady(S, k));
+const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0);
+const PACKS = ["daily", "subscriber", "hoop", "held"], packsReady = S => PACKS.filter(k => packReady(S, k));
 
-function rollRarity(rnd) { let x = rnd() * 100; for (const r of RARITIES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
-const rollCard = rnd => { const r = rollRarity(rnd); return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
+function rollRarity(rnd) { let x = rnd() * 100; for (const r in CONFIG.RATES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
+const rollCard = (rnd, season) => { let r = rollRarity(rnd); if (r === "story") { const s = storiesOf(season); if (s.length) return s[Math.floor(rnd() * s.length)]; r = "legendary"; } return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
+/* In a binder, n is every copy of a card and f is how many of those are foil. */
 const give = (S, id) => { const c = S.cur.cards[id] || (S.cur.cards[id] = { n: 0 }); c.n++; return c.n === 1; };
+const plainOf = c => c ? c.n - (c.f || 0) : 0;
+function turnFoil(S, c) { const h = S.cur.cards[c.id]; c.foil = true; h.f = (h.f || 0) + 1; c.newFoil = h.f === 1; }
+const foilRoll = (S, cards, rnd) => { for (const c of cards) if (rarityOf(c.id) !== "story" && rnd() * 100 >= 100 - CONFIG.FOIL) turnFoil(S, c); };
 
 /* True once per season, on the pack that completes the binder. */
 const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.length) return false; S.cur.toldFull = true; return true; };
@@ -134,7 +153,7 @@ const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.len
 function openPack(S, kind, rnd = Math.random) {
   if (!packReady(S, kind)) return null;
   if (kind === "held") S.held--; else S.today.opened[kind] = true; S.stats.packs++;
-  const cards = Array.from({ length: CONFIG.CARDS_PER_PACK }, () => { const id = rollCard(rnd); return { id, isNew: give(S, id), foil: false }; });
+  const cards = Array.from({ length: CONFIG.CARDS_PER_PACK }, () => { const id = rollCard(rnd, S.cur.season); return { id, isNew: give(S, id), foil: false }; }); foilRoll(S, cards, rnd);
   const rewards = [];
   if (kind === "daily") {
     const K = CONFIG.STREAK, day = S.today.d;
@@ -142,101 +161,93 @@ function openPack(S, kind, rnd = Math.random) {
     S.streak.last = day; S.streak.best = Math.max(S.streak.best, S.streak.n);
     const n = S.streak.n;
     if (n === K.foil || (K.foilRepeats && n % K.foil === 0)) {
-      const best = cards.slice().sort((a, b) => RARITIES.indexOf(rarityOf(b.id)) - RARITIES.indexOf(rarityOf(a.id)))
-        .find(c => !S.cur.cards[c.id].f);
-      if (best) { best.foil = true; S.cur.cards[best.id].f = 1; rewards.push({ type: "foil", id: best.id, n }); }
+      const best = cards.filter(c => rarityOf(c.id) !== "story").sort((a, b) => RARITIES.indexOf(rarityOf(b.id)) - RARITIES.indexOf(rarityOf(a.id)))
+        .find(c => !c.foil && !S.cur.cards[c.id].f);
+      if (best) { turnFoil(S, best); rewards.push({ type: "foil", id: best.id, n }); }
     }
     if (n >= K.secret && !S.cur.secret) { S.cur.secret = true; rewards.push({ type: "secret", n }); }
     if (n >= K.goldBack && !S.goldBack) { S.goldBack = true; rewards.push({ type: "goldBack", n }); }
   }
   return { kind, cards, rewards, full: justFilled(S) };
 }
-/* One counted round of each game a day. A page that closed halfway gets one more start; after that the day's pack is still given. */
-function startRound(S, g) { const r = S.today.rounds[g]; if (r.done) return false; if (r.starts >= 2) { r.done = true; return false; } r.starts++; return true; }
-function endRound(S, g, sum) { const r = S.today.rounds[g]; if (r.done || !r.starts) return false; r.done = true; r.score = sum.score; if (sum.score) S.week[g][S.today.d] = sum.score; S.stats.best[g] = Math.max(S.stats.best[g], sum.score); return true; }
-const weekTotal = (w, g) => Object.values(w[g]).sort((a, b) => b - a).slice(0, CONFIG.BOARD.countDays).reduce((x, n) => x + n, 0);
+/* Any number of rounds a day. The first one brings the pack, whatever the score, and the best one goes on the board. */
+function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; const up = score > r.best; if (up) r.best = S.week.days[d] = score; S.stats.best = Math.max(S.stats.best, score); return up; }
+const weekBest = w => Math.max(0, ...Object.values(w.days));
 const boardPacks = place => (CONFIG.BOARD.packs.find(p => place && place <= p.to) || { n: 0 }).n;
-function settleWeek(S, at) { // at: { hoop: { place, of }, book: { place, of } }. The better finish of the two counts.
-  const g = ["hoop", "book"].filter(x => at[x] && at[x].place).sort((a, b) => at[a].place - at[b].place)[0], n = g ? boardPacks(at[g].place) : 0;
-  S.last = { k: S.due.k, game: g || "hoop", place: g ? at[g].place : 0, of: g ? at[g].of : 0, total: g ? weekTotal(S.due, g) : 0, packs: n, seen: false }; S.held += n; S.due = null;
+function settleWeek(S, at) { // at: { place, of, score } for the player's highest place, or null
+  const n = at ? boardPacks(at.place) : 0; S.last = { k: S.due.k, place: at ? at.place : 0, of: at ? at.of : 0, score: at ? at.score : 0, packs: n, seen: false }; S.held += n; S.due = null;
 }
 const idsOf = r => CAST.map(c => c.id + "-" + r);
-const sparesOf = (B, r) => idsOf(r).reduce((s, id) => s + Math.max(0, (B.cards[id]?.n || 0) - 1), 0);
+const sparesOf = (B, r) => idsOf(r).reduce((s, id) => s + Math.max(0, plainOf(B.cards[id]) - 1), 0);
 const missingOf = (B, r) => idsOf(r).filter(id => !B.cards[id]);
-const ownedCount = B => CARD_IDS.filter(id => B.cards[id]).length;
-function spend(B, r, k) { // takes from the tallest pile first and never the last copy
-  while (k--) { const id = idsOf(r).reduce((m, x) => (B.cards[x]?.n || 0) > (B.cards[m]?.n || 0) ? x : m); B.cards[id].n--; }
+const ownedCount = B => CARD_IDS.filter(id => B.cards[id]).length, foilCount = B => CARD_IDS.filter(id => B.cards[id]?.f).length;
+function spend(B, r, k) { // takes from the tallest pile first, never the last regular copy and never a foil
+  while (k--) { const id = idsOf(r).reduce((m, x) => plainOf(B.cards[x]) > plainOf(B.cards[m]) ? x : m); B.cards[id].n--; }
 }
 const canExchange = (S, r) => missingOf(S.cur, r).length > 0 && sparesOf(S.cur, r) >= CONFIG.EXCHANGE[r];
 function exchange(S, r, rnd = Math.random) { // spares become a one-card pack: a random city in the same rarity
   if (!canExchange(S, r)) return null;
   spend(S.cur, r, CONFIG.EXCHANGE[r]); S.stats.packs++;
-  const id = CAST[Math.floor(rnd() * CAST.length)].id + "-" + r, cards = [{ id, isNew: give(S, id), foil: false }];
+  const id = CAST[Math.floor(rnd() * CAST.length)].id + "-" + r, cards = [{ id, isNew: give(S, id), foil: false }]; foilRoll(S, cards, rnd);
   return { kind: r, single: true, rewards: [], cards, full: justFilled(S) };
 }
-/* ---------- The two games: "hoop" (Buckets, against the clock) and "book" (Page Turner, three bookmarks). Pure rules: the same seed and the same moves always give the same score,
+/* ---------- The game: catch basketballs in the hoop, against the clock. Pure rules: the same seed and the same moves always give the same score,
    so the server can replay a round and check it. No sin or cos here: they can differ between browsers. ---------- */
-const ROUND = { tps: 60, half: .14, speed: 1.9, line: .86, lives: 3, perPage: 10, longest: 60 * 240, pageBonus: 50 };
-const HOOP = { half: .125, speed: 2.6, quarter: 15, quarters: 4, rush: 10, every: 50, more: 10, basket: 2, gold: 3, cost: { whistle: 1, brick: 2, ice: 0 }, freeze: 60 };
-/* The pace of each stretch: ticks to fall, ticks between drops, and the share of whistles, bricks and ice. The last ten seconds and overtime share the fifth one. */
-const PACE = [[142, 52, .14, 0, 0], [120, 45, .13, .08, 0], [101, 38, .12, .11, .06], [86, 32, .13, .14, .08], [68, 27, .14, .16, .09]];
-const LAST = HOOP.quarter * HOOP.quarters * ROUND.tps; // when the fourth quarter ends
-const quarterOf4 = R => R.t >= LAST ? 5 : 1 + Math.floor(R.t / (HOOP.quarter * ROUND.tps)); // 5 = overtime
-const paceNo = R => R.t >= LAST - HOOP.rush * ROUND.tps ? 4 : quarterOf4(R) - 1;
-const GAMES = ["hoop", "book"];
+const HOOP = { tps: 60, line: .86, speed: 2.6, half: .125, clean: .098, rim: .165, hops: 2, // half: how wide the rim is drawn. Inside "clean" the ball drops in; out to "rim" it bounces, up to "hops" times.
+  quarter: 15, quarters: 4, rush: 10, every: 50, more: 10, faster: .9, // every 50 points earns 10 more seconds, and each overtime takes a tenth off the times below
+   basket: 2, gold: 3, cost: { whistle: 1, brick: 2, ice: 0 }, freeze: 60 };
+/* The pace of each stretch: ticks to fall, ticks between drops, the share of whistles, bricks and ice, then the share of balls that slant and that wiggle. The fifth one is the last ten seconds, and overtimes speed up from there. */
+const PACE = [[142, 52, .14, 0, 0, 0, 0], [120, 45, .13, .08, 0, .4, .15], [101, 38, .12, .11, .06, .4, .3], [86, 32, .13, .14, .08, .5, .35], [68, 27, .14, .16, .09, .5, .35]];
+const LAST = HOOP.quarter * HOOP.quarters * HOOP.tps; // when the fourth quarter ends
+const LONGEST = HOOP.tps * 240;
+const overtimeNo = R => R.t < LAST ? 0 : 1 + Math.floor((R.t - LAST) / (HOOP.more * HOOP.tps));
+const quarterOf4 = R => R.t >= LAST ? 5 : 1 + Math.floor(R.t / (HOOP.quarter * HOOP.tps)); // 5 = overtime
+const paceNo = R => R.t >= LAST - HOOP.rush * HOOP.tps ? 4 : quarterOf4(R) - 1;
 const seedNo = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 function dice(R) { R.r = R.r + 0x6D2B79F5 | 0; let t = Math.imul(R.r ^ R.r >>> 15, 1 | R.r); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
-const newRound = (seed, g = "book") => ({ g, end: LAST, cold: 0, mark: HOOP.every, r: seedNo(seed) | 0, t: 0, x: .5, items: [], next: 40, last: { t: 0, x: .5 }, page: 1, inPage: 0, score: 0, streak: 0, top: 0, lives: ROUND.lives, caught: 0, clean: 0, over: false, ev: [] });
-const timesOf = R => Math.min(5, 1 + Math.floor(R.streak / 5));
+const newRound = seed => ({ r: seedNo(seed) | 0, t: 0, end: LAST, x: .5, cold: 0, items: [], next: 40, mark: HOOP.every, score: 0, ot: 0, streak: 0, top: 0, caught: 0, boards: 0, over: false, ev: [] });
 const swing = v => { v %= 2; return v < 1 ? 4 * v * (1 - v) : -4 * (v - 1) * (2 - v); };
-const placeOf = (i, t) => { const u = (t - i.t0) / i.T, k = Math.min(u, 1); return { u, x: i.sx + (i.lx - i.sx) * k + (i.w ? i.w * swing(k * i.n) : 0), y: -.06 + (ROUND.line + .06) * (u * .6 + u * u * .4) }; };
+const placeOf = (i, t) => { const u = (t - i.t0) / i.T, k = Math.min(u, 1), x = i.sx + (i.lx - i.sx) * k; // u reaches 1 at the rim
+  return i.hop ? { u, x, y: HOOP.line - i.h * 4 * u * (1 - u) } : { u, x: x + (i.w ? i.w * swing(k * i.n) : 0), y: -.06 + (HOOP.line + .06) * (u * .6 + u * u * .4) }; };
+const good = i => i.k === "ball" || i.k === "gold";
 function drop(R) {
-  const p = R.page, q = dice(R), foul = p < 2 ? 0 : Math.min(.3, .1 + .03 * p), gap = Math.max(26, 68 - 5 * (p - 1));
-  const k = q < .07 ? "gold" : q < .07 + foul ? "whistle" : "ball"; let T = Math.max(56, 166 - 13 * (p - 1)) * (k === "gold" ? .74 : 1), lx;
-  if (k === "ball") {
-    T = Math.max(T, R.last.t + gap * .75 - R.t); const land = R.t + T, reach = Math.min(.8, (land - R.last.t) / ROUND.tps * ROUND.speed * .6); // always possible to get there
-    const d = .06 + dice(R) * Math.max(0, reach - .06); lx = R.last.x + (dice(R) < .5 ? -d : d); if (lx < .08) lx = .16 - lx; if (lx > .92) lx = 1.84 - lx; lx = Math.max(.08, Math.min(.92, lx)); R.last = { t: land, x: lx };
-  } else if (k === "whistle") { const d = .26 + dice(R) * .2; lx = R.last.x + (R.last.x < .5 ? d : -d); } // lands beside a ball, never on it
-  else lx = .1 + dice(R) * .8;
-  const lean = p >= 2 && dice(R) < .6 ? (dice(R) - .5) * .7 : 0, sx = Math.max(.06, Math.min(.94, lx + lean)), w = p >= 4 && dice(R) < .45 ? .05 + dice(R) * .07 : 0;
-  R.items.push({ k, t0: R.t, T, lx, sx, w: w * (lx < .2 || lx > .8 ? .5 : 1), n: 2 + Math.floor(dice(R) * 2) * 2, a: dice(R) * 6 - 3 });
-  R.next = R.t + Math.round(gap * (.85 + dice(R) * .3) * (p >= 4 && dice(R) < .2 ? .55 : 1) * (k === "ball" ? 1 : .6));
+  const [fall0, gap0, w, b, c, slant, wiggle] = PACE[paceNo(R)]; let f = 1; for (let n = Math.min(9, overtimeNo(R)); n > 0; n--) f *= HOOP.faster; dropOne(R, fall0 * f, gap0 * f, w, b, c, slant, wiggle);
 }
-function dropHoop(R) {
-  const [fall, gap, w, b, c] = PACE[paceNo(R)], q = dice(R), k = q < .1 ? "gold" : q < .1 + w ? "whistle" : q < .1 + w + b ? "brick" : q < .1 + w + b + c ? "ice" : "ball", x = .1 + dice(R) * .8;
-  let sx = x, T = fall * (.9 + dice(R) * .2); if (k === "gold") { sx = x < .5 ? Math.min(.96, x + .42 + dice(R) * .4) : Math.max(.04, x - .42 - dice(R) * .4); T *= .86; } // gold cuts across the court
-  if (k === "brick") T *= .8; R.items.push({ k, t0: R.t, T, lx: x, sx, w: 0, n: 2, a: dice(R) * 6 - 3 }); R.next = R.t + Math.round(gap * (.85 + dice(R) * .3));
+function dropOne(R, fall, gap, w, b, c, slant, wiggle) {
+  const q = dice(R), k = q < .1 ? "gold" : q < .1 + w ? "whistle" : q < .1 + w + b ? "brick" : q < .1 + w + b + c ? "ice" : "ball", x = .1 + dice(R) * .8;
+  const i = { k, t0: R.t, T: fall * (.9 + dice(R) * .2), lx: x, sx: x, w: 0, n: 2, a: dice(R) * 6 - 3, hop: 0 };
+  if (k === "gold") { i.sx = x < .5 ? Math.min(.96, x + .42 + dice(R) * .4) : Math.max(.04, x - .42 - dice(R) * .4); i.T *= .86; } // cuts across the court
+  else if (k === "brick") i.T *= .8;
+  else { if (dice(R) < slant) i.sx = Math.max(.06, Math.min(.94, x + (dice(R) - .5) * .7)); if (dice(R) < wiggle) { i.w = (.05 + dice(R) * .07) * (x < .2 || x > .8 ? .5 : 1); i.n = 2 + Math.floor(dice(R) * 2) * 2; } }
+  R.items.push(i); R.next = R.t + Math.round(gap * (.85 + dice(R) * .3));
 }
-function stepHoop(R, want) {
-  const q0 = quarterOf4(R); R.t++; R.ev = []; const m = HOOP.speed / ROUND.tps; if (R.cold > 0) R.cold--; else R.x += Math.max(-m, Math.min(m, want - R.x)); if (R.t >= R.next && R.t < R.end) dropHoop(R);
-  for (const i of R.items) { if (i.done || placeOf(i, R.t).u < 1) continue; i.done = true; const good = i.k === "ball" || i.k === "gold"; if (Math.abs(i.lx - R.x) >= HOOP.half * (good ? 1 : .8)) { if (good) R.streak = 0; continue; } i.hit = true;
-    if (!good) { const c = Math.min(R.score, HOOP.cost[i.k]); R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true }); continue; }
-    const pts = i.k === "gold" ? HOOP.gold : HOOP.basket; R.score += pts; R.caught++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts });
-    if (R.score >= R.mark) { R.mark += HOOP.every; R.end += HOOP.more * ROUND.tps; R.ot = (R.ot || 0) + 1; R.ev.push({ k: "time" }); } }
-  R.items = R.items.filter(i => !i.hit && R.t - i.t0 < i.T * 1.3); if (R.t >= R.end || R.t >= ROUND.longest) R.over = true; else if (quarterOf4(R) !== q0) R.ev.push({ k: "quarter", n: quarterOf4(R) }); else if (R.t === LAST - HOOP.rush * ROUND.tps) R.ev.push({ k: "rush" }); return R;
+function bounce(R, i, off) { // off the rim, up, and down again on the side it hit
+  const side = off < 0 ? -1 : 1, far = .13 + dice(R) * .13; let to = i.lx + side * far; if (to < .07 || to > .93) to = i.lx - side * (far + .08);
+  i.hop++; i.spin = (i.spin || 0) + i.a * (R.t - i.t0) / 60; i.sx = i.lx; i.lx = to; i.t0 = R.t; i.T = 44 + dice(R) * 12; i.h = .26 + dice(R) * .14; R.ev.push({ k: "rim", x: i.sx });
 }
 function stepRound(R, want) { // one sixtieth of a second
-  if (R.over) return R; if (R.g === "hoop") return stepHoop(R, want); R.t++; R.ev = []; const m = ROUND.speed / ROUND.tps; R.x += Math.max(-m, Math.min(m, want - R.x));
-  if (R.t >= R.next) drop(R);
-  for (const i of R.items) { const { u, x } = placeOf(i, R.t); if (u < 1 || i.done) continue; const off = Math.abs(x - R.x);
-    if (off < ROUND.half * (i.k === "whistle" ? .8 : 1)) { i.done = i.hit = true;
-      if (i.k === "whistle") { R.lives--; R.streak = 0; R.ev.push({ k: "foul", x }); continue; }
-      const clean = off < ROUND.half * .3, pts = ((i.k === "gold" ? 30 : 10) + (clean ? 5 : 0)) * timesOf(R); R.score += pts; R.caught++; R.streak++; R.top = Math.max(R.top, R.streak); if (clean) R.clean++; R.ev.push({ k: i.k, x, pts, clean });
-      if (++R.inPage >= ROUND.perPage) { R.inPage = 0; R.page++; R.score += ROUND.pageBonus; const back = R.page % 3 === 0 && R.lives < ROUND.lives; if (back) R.lives++; R.ev.push({ k: "page", back }); }
-    } else if (u > 1.05) { i.done = true; if (i.k === "ball") { R.lives--; R.streak = 0; R.ev.push({ k: "miss", x }); } } }
-  R.items = R.items.filter(i => !i.hit && R.t - i.t0 < i.T * 1.3); if (R.lives <= 0 || R.t >= ROUND.longest) R.over = true;
+  if (R.over) return R; const q0 = quarterOf4(R) + overtimeNo(R), m = HOOP.speed / HOOP.tps; R.t++; R.ev = [];
+  if (R.cold > 0) R.cold--; else R.x += Math.max(-m, Math.min(m, want - R.x)); if (R.t >= R.next && R.t < R.end) drop(R);
+  for (const i of R.items) { if (i.done || placeOf(i, R.t).u < 1) continue; const off = i.lx - R.x, d = Math.abs(off);
+    if (!good(i)) { i.done = true; if (d >= HOOP.clean) continue; i.hit = true; const c = Math.min(R.score, HOOP.cost[i.k]); R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true }); continue; }
+    if (d >= HOOP.clean && d < HOOP.rim && i.hop < HOOP.hops) { bounce(R, i, off); continue; }
+    i.done = true; if (d >= HOOP.clean) { R.streak = 0; continue; }
+    const pts = i.k === "gold" ? HOOP.gold : HOOP.basket; i.hit = true; R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0 });
+    if (R.score >= R.mark) { R.mark += HOOP.every; R.ot++; R.end += HOOP.more * HOOP.tps; R.ev.push({ k: "time" }); } }
+  R.items = R.items.filter(i => !i.hit && R.t - i.t0 < i.T * 1.3);
+  if (R.t >= R.end || R.t >= LONGEST) R.over = true; else if (quarterOf4(R) + overtimeNo(R) !== q0) R.ev.push({ k: "quarter", n: quarterOf4(R) + Math.max(0, overtimeNo(R) - 1) }); else if (R.t === LAST - HOOP.rush * HOOP.tps) R.ev.push({ k: "rush" });
   return R;
 }
 /* Moves are kept as "ticks since the last change . place in thousandths", in base 36, then "|" and the length of the round. */
 const newMoves = () => ({ s: [], at: 0, x: 500 });
 function noteMove(M, t, want) { const x = Math.round(Math.max(0, Math.min(1, want)) * 1000); if (t % 2 === 0 && x !== M.x) { M.s.push((t - M.at).toString(36) + "." + x.toString(36)); M.at = t; M.x = x; } return M.x / 1000; }
 const packMoves = (M, t) => M.s.join(",") + "|" + t.toString(36);
-function replay(seed, text, g) { // null when the moves make no sense
-  const m = /^([0-9a-z.,]*)\|([0-9a-z]{1,4})$/.exec(String(text)); if (!m) return null; const end = parseInt(m[2], 36); if (end > ROUND.longest) return null;
+function replay(seed, text) { // null when the moves make no sense
+  const m = /^([0-9a-z.,]*)\|([0-9a-z]{1,4})$/.exec(String(text)); if (!m) return null; const end = parseInt(m[2], 36); if (end > LONGEST) return null;
   const list = m[1] ? m[1].split(",").map(p => p.split(".").map(n => parseInt(n, 36))) : []; let at = 0; for (const p of list) { if (p.length !== 2 || !(p[0] >= 0) || !(p[1] >= 0 && p[1] <= 1000)) return null; p[0] = at += p[0]; }
-  const R = newRound(seed, g); let i = 0, x = .5; while (R.t < end && !R.over) { while (i < list.length && list[i][0] <= R.t) x = list[i++][1] / 1000; stepRound(R, x); } return R;
+  const R = newRound(seed); let i = 0, x = .5; while (R.t < end && !R.over) { while (i < list.length && list[i][0] <= R.t) x = list[i++][1] / 1000; stepRound(R, x); } return R;
 }
-const roundSum = R => ({ score: R.score, page: R.page, caught: R.caught, top: R.top, clean: R.clean, ticks: R.t, ot: R.ot || 0 });
+const roundSum = R => ({ score: R.score, caught: R.caught, top: R.top, boards: R.boards, ticks: R.t, ot: R.ot });
 /* ---------- What the server does with a saved binder. Runs in the Worker, after config.js and engine.js. ---------- */
 const HEX_ID = /^sub_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function subId(raw) { let s = String(raw || "").trim().toLowerCase(); if (s && !s.startsWith("sub_")) s = "sub_" + s; return HEX_ID.test(s) ? s : null; }
@@ -263,17 +274,15 @@ async function whoIs(sub, env) {
   } catch (e) { return { error: String(e && e.message) }; }
 }
 const seen = new Map();
-/* The leaderboard: each player's best days of the week, added up. Equal totals share a place. */
-const BOARD_SQL = `WITH t AS (SELECT sub_id, score, ROW_NUMBER() OVER (PARTITION BY sub_id ORDER BY score DESC, day) AS i FROM rounds WHERE week = ?1 AND game = ?4),
-  s AS (SELECT sub_id, SUM(score) AS total FROM t WHERE i <= ${CONFIG.BOARD.countDays} GROUP BY sub_id),
-  p AS (SELECT s.sub_id, s.total, RANK() OVER (ORDER BY s.total DESC) AS place, COUNT(*) OVER () AS players FROM s)
-  SELECT p.sub_id, p.total, p.place, p.players, n.nick FROM p LEFT JOIN nicks n ON n.sub_id = p.sub_id`;
-const boardsFor = async (env, week, sub) => ({ hoop: await boardFor(env, week, sub, "hoop"), book: await boardFor(env, week, sub, "book") });
-async function boardFor(env, week, sub, game) {
-  const { results } = await env.DB.prepare(BOARD_SQL + " WHERE p.place <= ?2 OR p.sub_id = ?3 ORDER BY p.place, n.nick LIMIT 60").bind(week, CONFIG.BOARD.show, sub || "", game).all();
-  const row = r => ({ place: r.place, name: r.nick || "New reader", total: r.total, me: !!sub && r.sub_id === sub });
-  return { week, of: results.length ? results[0].players : 0, top: results.filter(r => r.place <= CONFIG.BOARD.show).slice(0, 50).map(row), me: results.filter(r => r.sub_id === sub).map(row)[0] || null }; // never sends anyone's id
+/* The leaderboard: everyone's best score of each day this week, highest first. Equal scores share a place. */
+const BOARD_SQL = `WITH t AS (SELECT sub_id, day, score, RANK() OVER (ORDER BY score DESC) AS place, COUNT(*) OVER () AS n FROM rounds WHERE week = ?1)
+  SELECT t.sub_id, t.day, t.score, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, t.day, nicks.nick LIMIT 80`;
+async function boardFor(env, week, sub) {
+  const { results } = await env.DB.prepare(BOARD_SQL).bind(week, CONFIG.BOARD.show, sub || "").all();
+  const row = r => ({ place: r.place, name: r.nick || "New reader", day: r.day, score: r.score, me: !!sub && r.sub_id === sub }); // never sends anyone's id
+  return { week, of: results.length ? results[0].n : 0, top: results.filter(r => r.place <= CONFIG.BOARD.show).slice(0, 50).map(row), mine: results.filter(r => r.sub_id === sub).map(row) };
 }
+const keepBest = (env, sub, day, score) => env.DB.prepare("INSERT INTO rounds (sub_id, day, week, score) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(sub_id, day) DO UPDATE SET score = MAX(score, excluded.score)").bind(sub, day, weekOf(day), score).run();
 /* Names on the board are made up from two word lists, so nobody types one and nobody's real name shows. */
 const NICK_A = ["Dusty","Golden","Midnight","Paperback","Hardcover","Speedy","Clever","Cosmic","Velvet","Thunder","Sunny","Mighty","Quiet","Lucky","Rocket","Marble","Neon","Copper","Jolly","Swift","Brave","Electric","Frosty","Maple","Turbo","Silver","Wild","Humble","Royal","Zigzag"];
 const NICK_B = ["Bookworm","Page","Chapter","Bookmark","Author","Novel","Footnote","Librarian","Inkwell","Epilogue","Paragraph","Atlas","Almanac","Scribe","Quill","Index","Preface","Sequel","Storyteller","Dribbler","Rebounder","Swish","Hooper","Backboard","Crossover","Sixth Man","Buzzer","Point Guard","Fast Break","Layup"];
@@ -284,13 +293,12 @@ async function nickFor(env, sub, change) {
     const w = await env.DB.prepare("INSERT INTO nicks (sub_id, nick) VALUES (?1, ?2) ON CONFLICT(sub_id) DO UPDATE SET nick = excluded.nick WHERE NOT EXISTS (SELECT 1 FROM nicks WHERE nick = excluded.nick)").bind(sub, nick).run().catch(() => null); if (w && w.meta.changes) return nick; }
   return has ? has.nick : "New reader";
 }
-async function seedFor(env, day, game) { // the same drops for everyone that day, and nobody can work them out before it starts
-  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("daily round " + game + " " + day + " " + (env.TOME_INTERNAL_TOKEN || env.BEEHIIV_API_KEY || ""))); return [...new Uint8Array(h).slice(0, 8)].map(x => x.toString(16).padStart(2, "0")).join(""); }
-/* Someone who isn't logged in plays on a signed seed. If they then log in for the very first time, that round can be checked and counted. */
+const newSeed = () => [...crypto.getRandomValues(new Uint8Array(10))].map(x => x.toString(16).padStart(2, "0")).join(""); // different drops every round
+/* Someone who isn't logged in plays on a signed seed. If they log in the same day, their best round can be checked and counted. */
 const sign = async (env, t) => { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("guest round " + t + " " + (env.TOME_INTERNAL_TOKEN || env.BEEHIIV_API_KEY || ""))); return [...new Uint8Array(h).slice(0, 10)].map(x => x.toString(16).padStart(2, "0")).join(""); };
 async function guestSeed(env, now) { const t = now.toString(36) + "." + Math.floor(secureRandom() * 1e9).toString(36); return "g." + t + "." + await sign(env, t); }
 async function guestRound(env, g, now) { const m = g && /^g\.(([0-9a-z]{6,10})\.[0-9a-z]{1,7})\.([0-9a-f]{20})$/.exec(g.seed); if (!m || m[3] !== await sign(env, m[1])) return null;
-  const at = parseInt(m[2], 36), R = dayKey(at) === dayKey(now) && GAMES.includes(g.game) && replay(g.seed, g.moves, g.game); return R && R.t / ROUND.tps * 1000 <= now - at + 3000 ? R : null; }
+  const at = parseInt(m[2], 36), R = dayKey(at) === dayKey(now) && replay(g.seed, g.moves); return R && R.score && R.t / HOOP.tps * 1000 <= now - at + 3000 ? R : null; }
 const LATE = 15 * 6e4; // a round begun before midnight may finish a little after it, and a week is settled once those are in
 const PATHS = ["me", "open", "swap", "start", "finish", "board", "nick", "guest"].map(p => "/api/" + p);
 
@@ -299,7 +307,7 @@ async function handleApi(request, env, path) {
   if (!PATHS.includes(path)) return reply({ error: "path" }, 404);
   if (env.LIMITER) { try { const r = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") || "none" }); if (!r.success) return reply({ error: "slow" }, 429); } catch {} }
   const now = Date.now(), day = dayKey(now), sub = subId(request.headers.get("X-Tome-Sub"));
-  if (path === "/api/board" && !sub) return reply({ now, board: await boardsFor(env, weekOf(day), null) }); // anyone may look
+  if (path === "/api/board" && !sub) return reply({ now, board: await boardFor(env, weekOf(day), null) }); // anyone may look
   if (path === "/api/guest") return reply({ now, seed: await guestSeed(env, now) });
   if (!sub) return reply({ error: "who" }, 401);
   const text = await request.text(); if (text.length > 250000) return reply({ error: "big" }, 413);
@@ -307,31 +315,31 @@ async function handleApi(request, env, path) {
   const who = await whoIs(sub, env);
   if (who.error) { console.error("binder check:", who.error); return reply({ error: "busy" }, 503); }
   if (!who.known) return reply({ error: "who" }, 401);
-  if (path === "/api/board") return reply({ now, board: await boardsFor(env, weekOf(day), sub) });
-  if (path === "/api/nick") return reply({ now, nick: await nickFor(env, sub, true), board: await boardsFor(env, weekOf(day), sub) });
+  if (path === "/api/board") return reply({ now, board: await boardFor(env, weekOf(day), sub) });
+  if (path === "/api/nick") return reply({ now, nick: await nickFor(env, sub, true), board: await boardFor(env, weekOf(day), sub) });
+  const G = path === "/api/me" ? await guestRound(env, body.guest, now) : null;
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice
     const row = await env.DB.prepare("SELECT state, ver FROM binders WHERE sub_id = ?1").bind(sub).first();
-    let S, moved = 0, write = !row, result = null, seed = null;
-    if (row) S = JSON.parse(row.state); else { S = freshState(day); const R = await guestRound(env, body.guest, now);
-      if (R && R.score) { startRound(S, R.g); endRound(S, R.g, roundSum(R)); moved = R.score; await env.DB.prepare("INSERT INTO rounds (sub_id, game, day, week, score) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sub_id, game, day) DO NOTHING").bind(sub, R.g, day, weekOf(day), R.score).run(); } }
+    let write = !row, result = null, seed = null, moved = 0; const S = row ? JSON.parse(row.state) : freshState(day);
     const live = S.live && now - S.live.at < 36e5 && (S.live.day === day || dayKey(now - LATE) === S.live.day) ? S.live : null; // the round being played
-    if (path === "/api/finish" && live && body.day === live.day && body.game === live.game) { // replay it: the score is worked out here, never sent by the page
-      const R = replay(await seedFor(env, live.day, live.game), body.moves, live.game), quick = R && R.t / ROUND.tps * 1000 > now - live.at + 3000; // longer than the time that has passed
+    if (path === "/api/finish" && live && body.seed === live.seed) { // replay it: the score is worked out here, never sent by the page
+      const R = replay(live.seed, body.moves), quick = R && R.t / HOOP.tps * 1000 > now - live.at + 3000; // longer than the time that has passed
       if (!R || quick) return reply({ error: "round" }, 400);
-      result = roundSum(R); if (S.today.d === live.day) endRound(S, live.game, result);
-      else if (result.score) { const k = weekOf(live.day), w = k === S.week.k ? S.week : (S.due = S.due || freshWeek(k)); w[live.game][live.day] = result.score; }
-      if (live.day !== day) S.held++; // finished just after midnight: that day's pack is kept for them
-      if (result.score) await env.DB.prepare("INSERT INTO rounds (sub_id, game, day, week, score) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sub_id, game, day) DO NOTHING").bind(sub, live.game, live.day, weekOf(live.day), R.score).run();
+      result = roundSum(R); if (S.today.d === live.day) result.up = endRound(S, R.score);
+      else if (R.score) { const k = weekOf(live.day), w = k === S.week.k ? S.week : (S.due = S.due || freshWeek(k)); w.days[live.day] = Math.max(w.days[live.day] || 0, R.score); }
+      if (live.day !== day && live.first) S.held++; // finished just after midnight: that day's pack is kept for them
+      if (R.score) await keepBest(env, sub, live.day, R.score);
       S.live = null; write = true;
     }
     const roll = rollTo(S, day); write = write || roll.changed; S.subscriber = who.extra;
-    if (S.due && weekOf(dayKey(now - LATE)) > S.due.k) { const b = await boardsFor(env, S.due.k, sub); settleWeek(S, { hoop: b.hoop.me && { place: b.hoop.me.place, of: b.hoop.of }, book: b.book.me && { place: b.book.me.place, of: b.book.of } }); write = true; }
+    if (G) { endRound(S, G.score); moved = G.score; await keepBest(env, sub, day, G.score); write = true; }
+    if (S.due && weekOf(dayKey(now - LATE)) > S.due.k) { const b = await boardFor(env, S.due.k, sub); settleWeek(S, b.mine[0] ? { place: b.mine[0].place, of: b.of, score: b.mine[0].score } : null); write = true; }
     const rid = /^[\w-]{8,40}$/.test(body.rid) ? body.rid : "", again = rid && S.sent && S.sent.rid === rid; // the reply got lost and the page asked again: same cards, nothing opened twice
     if (again) result = S.sent.result;
-    if (path === "/api/open" && !again) { result = ["daily", "subscriber", "hoop", "book", "held"].includes(body.kind) ? openPack(S, body.kind, secureRandom) : null; write = write || !!result; }
+    if (path === "/api/open" && !again) { result = PACKS.includes(body.kind) ? openPack(S, body.kind, secureRandom) : null; write = write || !!result; }
     if (path === "/api/swap" && !again) { result = RARITIES.includes(body.rarity) ? exchange(S, body.rarity, secureRandom) : null; write = write || !!result; }
     if ((path === "/api/open" || path === "/api/swap") && result && !again && rid) S.sent = { rid, result };
-    if (path === "/api/start" && GAMES.includes(body.game)) { if (startRound(S, body.game)) { S.live = { day, at: now, game: body.game }; seed = await seedFor(env, day, body.game); } write = true; }
+    if (path === "/api/start") { seed = newSeed(); S.live = { day, at: now, seed, first: !S.today.round.n }; write = true; }
     if (path === "/api/me" && body.saw && S.last) { S.last.seen = true; write = true; }
     if (write) {
       const s = JSON.stringify(S), at = new Date(now).toISOString();
@@ -339,8 +347,8 @@ async function handleApi(request, env, path) {
         : await env.DB.prepare("INSERT INTO binders (sub_id, state, ver, created_at, updated_at) VALUES (?1, ?2, 1, ?3, ?3) ON CONFLICT(sub_id) DO NOTHING").bind(sub, s, at).run();
       if (!w.meta.changes) continue;
     }
-    const { sent, live: open, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed, day };
-    if (path === "/api/me" || path === "/api/finish" || path === "/api/start") { out.nick = await nickFor(env, sub); out.board = await boardsFor(env, weekOf(day), sub); }
+    const { sent, live: open, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed };
+    if (path === "/api/me" || path === "/api/finish" || path === "/api/start") { out.nick = await nickFor(env, sub); out.board = await boardFor(env, weekOf(day), sub); }
     return reply(out);
   }
   return reply({ error: "busy" }, 503);
@@ -350,4 +358,4 @@ export default { async fetch(request, env) {
   if (path.startsWith("/api/")) { try { return await handleApi(request, env, path); } catch (e) { console.error("binder:", e && e.message); return reply({ error: "busy" }, 503); } }
   return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
 } };
-export { subId, freshState, openPack, rollTo, addDays, CARD_IDS, ROUND, newRound, stepRound, newMoves, noteMove, packMoves, replay, seedFor, weekOf };
+export { subId, freshState, openPack, rollTo, addDays, CARD_IDS, HOOP, newRound, stepRound, newMoves, noteMove, packMoves, replay, weekOf };

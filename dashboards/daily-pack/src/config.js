@@ -8,7 +8,9 @@ const CONFIG = {
   NAME_IDEAS: ["Playbook", "Full Court Press", "Rebound", "Hardcover Hoops", "Bookmarked"], // the test tools flip through these
   CARDS_PER_PACK: 5,
   // Pull rates per card, in percent. They must add up to 100.
-  RATES: { base: 55, uncommon: 27, rare: 13, legendary: 5 },
+  RATES: { base: 54, uncommon: 27, rare: 13, legendary: 5, story: 1 },
+  // How many cards in a hundred come out foil. Any city card in any of the four rarities can. The binder counts one of each card; foils are an extra layer on top.
+  FOIL: 5,
   // Spares of one rarity needed for a one-card pack of the same rarity. The card is random, so it may be another spare.
   EXCHANGE: { base: 10, uncommon: 5, rare: 2, legendary: 1 },
   SUBSCRIBER_EXTRA_PACK: true, // for paid subscribers
@@ -16,9 +18,10 @@ const CONFIG = {
   FIRST_SEASON: "2027-Q1",    // days before this quarter count toward it (a preseason)
   // Day streaks. Rewards are in the game only.
   STREAK: { foil: 3, foilRepeats: true, secret: 7, goldBack: 30 },
-  // The two games and the weekly leaderboards. How each game plays is in src/round.js.
-  GAME_NAMES: { hoop: "Buckets", book: "Page Turner" },
-  BOARD: { countDays: 5, show: 25, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] }, // best five days of the week count; bonus packs by place
+  // The game and the weekly leaderboard. How it plays is in src/round.js.
+  GAME: "Buckets",
+  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once.
+  BOARD: { show: 25, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
@@ -31,6 +34,7 @@ const RARITY = {
   uncommon:  { label: "Uncommon",   color: "#4FD6A0", pips: 2 },
   rare:      { label: "Rare",       color: "#9C8BFF", pips: 3 },
   legendary: { label: "Legendary", color: "#FFB515", pips: 4 },
+  story:     { label: "Storybook", color: "#FF6F91", pips: 1 }, // the special cards below: outside the 120, one design each
 };
 /* The 30 cards. The card shows only the city; "what" is a note for us and never appears on the page.
    a = main color, b = light color, c and d = accents, bg and bg2 = card backgrounds.
@@ -61,7 +65,7 @@ const CAST = [
   { id:"pdx", city:"Portland",      what:"trail sign", a:"#B9793F", b:"#E9B878", c:"#FFD94A", d:"#4E8F5B", bg:"#A9D9F5", bg2:"#FFD0B0", hr:170 },
   { id:"slc", city:"Utah",          what:"saxophone",         a:"#FFB93B", b:"#FFE59A", c:"#FFFFFF", d:"#C67A14", bg:"#FF9F90", bg2:"#BFE3FF", hr:150, metal:"platinum" },
   // West coast
-  { id:"sfo", city:"Bay Area",      what:"warrior helmet",    a:"#C9A063", b:"#F2DCA6", c:"#EF5B5B", d:"#8B6A3A", bg:"#F5B5D8", bg2:"#A9E6DC", hr:170 },
+  { id:"sfo", city:"Golden State",      what:"warrior helmet",    a:"#C9A063", b:"#F2DCA6", c:"#EF5B5B", d:"#8B6A3A", bg:"#F5B5D8", bg2:"#A9E6DC", hr:170 },
   { id:"lax", city:"Los Angeles",   what:"clipper ship",      a:"#A5623A", b:"#FFF8E4", c:"#3FA6C9", d:"#7A4A24", bg:"#FFDF7E", bg2:"#FFB9A8", hr:180, keepB:true },
   { id:"hwd", city:"Los Angeles",   what:"lake with a canoe", a:"#38AFC4", b:"#A6E9EE", c:"#E9573F", d:"#3F9A63", bg:"#FFC3A0", bg2:"#D3EE9A", hr:140 },
   { id:"phx", city:"Phoenix",       what:"sun and cactus",    a:"#FFC933", b:"#FFE98F", c:"#FF9A2E", d:"#3F9F74", bg:"#8FD8F0", bg2:"#FFC0B8", hr:-70, metal:"platinum" },
@@ -74,4 +78,14 @@ const CAST = [
   { id:"sat", city:"San Antonio",   what:"cowboy boot and spur",     a:"#B26A3C", b:"#E8B27A", c:"#C9D6DB", d:"#6E3F22", bg:"#9BE3D3", bg2:"#FFD98A", hr:160 },
 ];
 CAST.sort((x, y) => x.city < y.city ? -1 : x.city > y.city ? 1 : 0); // the binder and the card numbers run from A to Z
+/* Five special cards a season: full-art matchups that mark a real game. Facts only: two cities and a date, never who won.
+   Each one has its own drawing in src/art.js under the same id. A new season needs five new lines here and five new drawings.
+   Schedule checked Dec 31, 2026: nba.com key dates, and Yahoo Sports for January 1. */
+const STORIES = [
+  { id:"s1a", season:"2027-Q1", title:"Opening Night",   cities:["New York", "Philadelphia"],     date:"October 20, 2026" },
+  { id:"s1b", season:"2027-Q1", title:"Mexico City",     cities:["Denver", "Indiana"],            date:"November 7, 2026" },
+  { id:"s1c", season:"2027-Q1", title:"December Final",  cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
+  { id:"s1d", season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
+  { id:"s1e", season:"2027-Q1", title:"New Year's Day",  cities:["Dallas", "Houston"],            date:"January 1, 2027" },
+];
 const SECRET = { id:"tome", city:"Tome Collective", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };

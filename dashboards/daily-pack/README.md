@@ -1,26 +1,29 @@
 # Daily pack game (working name: Playbook)
 
 `tome-daily-pack` Worker: a free collecting game. Readers open a pack a day, fill a 120-card binder each
-quarter and play two short games. Unlisted test version: the page asks search engines not to list it.
+quarter and play a short hoop game. Unlisted test version: the page asks search engines not to list it.
 
 - **Who gets what:** any Tome subscription opens packs and keeps one binder across devices. Active paid
   subscribers get one extra pack a day (`EXTRA_PACK_FOR` in `worker/wrangler.toml`). Anyone not logged in
-  can play the games as often as they like, with nothing saved but a high score on that device.
+  can play the game as often as they like, with nothing saved but a high score on that device.
 - **Login:** same as the dashboards. A Tome page or email links to
   `https://tome-daily-pack.tomecollective.workers.dev/?sid={{api_subscription_id}}`. The page remembers the id,
   takes it out of the address and sends it as `X-Tome-Sub`; the Worker checks it with tome-proxy
   (`GET /auth/subscription`). A forwarded personal link opens that reader's binder.
-- **Buckets:** four 15-second quarters, each faster, with the last ten seconds and overtime fastest.
-  Every 50 points adds ten seconds. **Page Turner:** three bookmarks, faster every page.
-- **Scores:** one round of each game counts a day. The page sends the moves, and the Worker replays the round
-  and works out the score itself. Weekly boards run Monday to Sunday, best five days added up, with bonus packs
-  for the top 25.
+- **Cards:** 30 cities in four rarities, plus five full-art Storybook cards a season that mark real games (two
+  cities and a date, never the result). About 1 in 20 city cards is foil. Foils are counted separately, sit on top
+  of the regular card in the binder and are never spent on exchanges.
+- **Buckets:** four 15-second quarters, each faster. Every 50 points adds ten seconds of overtime, and each
+  overtime is faster than the last. A ball that isn't caught cleanly bounces off the rim.
+- **Scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly
+  board, so a player has seven scores a week at most and nothing is added up. The page sends the moves, and the
+  Worker replays the round and works out the score itself. Bonus packs go by each player's highest place, once.
 - **Packs** are drawn on the server and saved in D1 (`tome-daily-pack`), so nothing opens twice.
 
 ## Changing things
 
-Settings (name, pull rates, exchange, streaks, bonus packs) are in `src/config.js`, the games in `src/round.js`,
-the drawings in `src/art.js`. Then:
+Settings (name, pull rates, exchange, streaks, bonus packs) are in `src/config.js`, the game in `src/round.js`,
+the drawings in `src/art.js` and `src/stories.js`. A new season needs five new Storybook cards. Then:
 
 ```
 python3 build.py            # writes worker/public/index.html, worker/worker.mjs and a local preview, daily-pack.html
