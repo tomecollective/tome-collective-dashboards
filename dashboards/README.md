@@ -7,6 +7,8 @@ Dashboard names start with their tier and a dot separator: **Tome Edge · [Produ
 - **`gifts/`** — `tome-gifts` Worker: one-claim pages for the Tome Sports Issue 100
   countdown gifts (Dec 20–29, 2026). First subscriber to submit a Top Shot username claims
   each Moment; David is alerted and gifts it by hand. See `gifts/README.md`.
+- **`daily-pack/`** — `tome-daily-pack` Worker: a free daily card pack game with one binder per Tome
+  subscription. Unlisted test version. See `daily-pack/README.md`.
 - **`tcg/`** — Multiple products live under this folder:
   - **Tome Vault: Raw & Graded** — Pokemon/Lorcana/One Piece raw and PSA 7-10 price reference.
     Tome Vault tier. Live in the tome-intelligence repo, data from `tome-proxy/`.

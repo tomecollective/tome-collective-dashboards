@@ -1,0 +1,55 @@
+# Playbook, the daily pack game (the hoop game inside it is Buckets)
+
+`tome-daily-pack` Worker: a free collecting game. Readers open a pack a day, fill a 120-card binder each
+quarter and play a short hoop game. Unlisted test version: the page asks search engines not to list it.
+
+- **Who gets what:** any Tome subscription opens packs and keeps one binder across devices. Active paid
+  subscribers get one extra pack a day, the Premium pack (`EXTRA_PACK_FOR` in `worker/wrangler.toml`). Anyone not logged in
+  can play the game as often as they like, with nothing saved but a high score on that device.
+- **Login:** same as the dashboards. A Tome page or email links to
+  `https://tome-daily-pack.tomecollective.workers.dev/?sid={{api_subscription_id}}`. The page remembers the id,
+  takes it out of the address and sends it as `X-Tome-Sub`; the Worker checks it with tome-proxy
+  (`GET /auth/subscription`). A forwarded personal link opens that reader's binder.
+- **Cards:** 30 cities in four rarities, plus five full-art Storybook cards a season that mark real games (two
+  cities and a date, never the result). Only base and uncommon cards have a foil
+  version, about 1 in 20 of them. Foils are counted separately, sit on top of the regular card in the binder and
+  are never spent on exchanges. A swap (10 base, 5 uncommon, 2 rare or 2 legendary
+  spares) has a 10% chance of a card one rarity up. For legendaries that's a Storybook card they don't have.
+- **Coming back:** a bonus pack every 5 days in a row, a new foil every 7 days in all and a rare pack every 15 days
+  in a row. A full binder brings the secret card and gold card backs.
+- **Buckets:** four 15-second quarters, each faster. Every 50 points adds ten seconds of overtime, and each
+  overtime is faster than the last. Everything but gold falls straight until then. Lights change and the crowd grows
+  with each stretch. A ball that isn't caught cleanly bounces off the rim.
+- **Scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly
+  board, so a player has seven scores a week at most and nothing is added up. The page sends the moves, and the
+  Worker replays the round and works out the score itself. Bonus packs go by each player's highest place, once, and
+  first place also gets a Storybook pack (one Storybook card they don't have yet).
+- **Gifts:** anyone whose subscription id is in the `admins` table sees a Gift packs box and can send packs to one
+  player or to everyone with a binder. The table is only changed by hand, and the Worker checks it on every gift.
+- **Packs** are drawn on the server and saved in D1 (`tome-daily-pack`), so nothing opens twice.
+
+## Changing things
+
+Settings (name, pull rates, exchange, streaks, bonus packs) are in `src/config.js`, the game in `src/round.js`,
+the drawings in `src/art.js` and `src/stories.js`. A new season needs five new Storybook cards. Then:
+
+```
+python3 build.py            # writes worker/public/index.html, worker/worker.mjs and a local preview, daily-pack.html
+node test/rules.mjs
+node test/server.mjs        # Node 22 or newer
+node test/simulate.mjs      # how long a binder takes to fill
+```
+
+`worker/public/index.html` and `worker/worker.mjs` are built files. Don't edit them by hand.
+
+## Deploying (PowerShell)
+
+```powershell
+cd dashboards\daily-pack\worker
+npx wrangler deploy
+npx wrangler secret put TOME_INTERNAL_TOKEN   # same value as the other Workers
+```
+
+If that value isn't at hand, set `BEEHIIV_API_KEY` instead and the Worker asks Beehiiv itself.
+The D1 database and its tables already exist (`worker/migrations/0001_binders.sql`).
+Fonts: Titan One and Fredoka, both under the SIL Open Font License.
