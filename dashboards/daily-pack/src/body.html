@@ -1,0 +1,33 @@
+<header class="wrap top"><img id="logo" alt="Tome Collective"><div class="who"><b>Season <span id="sno"></span></b><small id="sname"></small></div>
+<span class="pill" id="streakpill"></span><button class="icon" id="snd" type="button"></button></header>
+<main class="wrap">
+<section class="view" id="v-wait" hidden><div class="panel waitbox"><h1 id="wtext"></h1><button class="btn" type="button" id="wagain" hidden>Try again</button></div></section>
+<section class="view" id="v-packs">
+  <div class="hero">
+    <div class="ttl"><h1 class="title" id="gname"></h1><p class="lead" style="margin-top:14px">Open a free pack every day. Collect all 30 cities in four rarities before the season ends.</p></div>
+    <div class="shelf"><button class="pk" id="bigpack" type="button"></button></div>
+    <div class="packs" id="slots"></div>
+  </div>
+  <div class="cols">
+    <section class="panel"><h2>Your streak</h2><ul class="marks" id="marks"></ul></section>
+    <section class="panel"><h2>Pull rates per card</h2><div id="rates"></div><p class="note" id="ratenote"></p></section>
+    <section class="panel wide"><h2>How the season works</h2><p class="note" id="howseason"></p><p class="note" id="howswap"></p><p class="note" id="howsave"></p></section>
+  </div>
+  <p class="foot">Just for fun. Packs aren't sold on their own. Everyone who logs in gets free packs, and paid Tome subscribers get one extra a day. Cards have no cash value and can't be bought, sold or traded between people. Original art by Tome Collective, not connected to any league or team.</p>
+  <!-- TEST TOOLS START: delete from here to TEST TOOLS END before this goes public -->
+  <section class="panel tools" id="tools" hidden><h2>Test tools</h2><p class="note">For trying things out before launch. Readers won't see this box. <span id="tnow"></span></p>
+    <div class="row"><button class="btn small plain" data-t="name" type="button"></button><button class="btn small plain" data-t="sub" type="button"></button><button class="btn small plain" data-t="day" type="button">Skip to next day</button><button class="btn small plain" data-t="week" type="button">Auto-play 7 days</button><button class="btn small plain" data-t="season" type="button">Skip to next season</button><button class="btn small plain" data-t="reset" type="button">Reset everything</button></div></section>
+  <!-- TEST TOOLS END -->
+</section>
+<section class="view" id="v-binder" hidden></section>
+<section class="view" id="v-play" hidden>
+  <div class="seg" id="pick" role="group" aria-label="Pick a game"></div><h1></h1><p class="lead" id="cintro" style="margin:8px 0 14px;max-width:52ch"></p>
+  <div class="playgrid"><div><div class="tome"><div class="hud"><b id="cscore" class="chunk"></b><span id="cmult" class="pill"></span><span id="cpage"></span><span id="clives" role="img"></span><button class="mute" type="button" id="mute"></button><div class="tally" id="tally"><div class="bar"><i id="tbar"></i></div><span id="tnote"></span></div></div>
+  <div class="court" id="court"><canvas id="cv" aria-label="Catching game. Move the book with your finger, the mouse or the arrow keys."></canvas><div class="msg" id="cmsg"></div></div></div>
+  <div class="key" id="ckey"></div></div><section class="panel" id="board"></section></div>
+  <div class="cols"><section class="panel"><h2>Bonus packs each week</h2><ul class="tiers" id="tiers"></ul><p class="note">They arrive on Monday and hold five cards each. If you place in both games, your better finish counts.</p></section><section class="panel"><h2>How a round works</h2><ul class="how" id="rules"></ul></section></div>
+</section>
+<section class="view" id="v-swap" hidden></section>
+</main>
+<nav class="nav" id="nav" aria-label="Game"></nav>
+<div id="over"></div><div class="toast" id="toast" role="status" style="opacity:0"></div><div id="say" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>

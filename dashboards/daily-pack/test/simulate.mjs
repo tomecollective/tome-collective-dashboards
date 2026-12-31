@@ -1,0 +1,21 @@
+// How long does a binder take? node test/simulate.mjs
+import fs from "fs"; const dir = new URL("../src/", import.meta.url);
+const src = ["config.js", "engine.js"].map(f => fs.readFileSync(new URL(f, dir), "utf8")).join("\n");
+const G = new Function(src + "; return {freshState,rollTo,addDays,openPack,sparesOf,missingOf,canExchange,exchange,ownedCount,RARITIES,CONFIG};")();
+const N = 400;
+for (const packs of [1, 2, 3, 4]) {
+  const done = []; let have90 = 0;
+  for (let i = 0; i < N; i++) {
+    let day = "2027-01-01"; const S = G.freshState(day); S.subscriber = packs > 3; let at = Infinity;
+    for (let d = 1; d <= 90; d++) {
+      G.rollTo(S, day);
+      if (packs > 1) S.today.rounds.hoop.done = true; if (packs > 2) S.today.rounds.book.done = true;
+      for (const k of ["daily", "subscriber", "hoop", "book"]) G.openPack(S, k);
+      for (const r of G.RARITIES) while (G.exchange(S, r));
+      if (G.ownedCount(S.cur) === 120) { at = d; break; } day = G.addDays(day, 1);
+    }
+    done.push(at); have90 += G.ownedCount(S.cur);
+  }
+  done.sort((a, b) => a - b);
+  console.log(`${packs * 5} cards a day: filled by day 90 in ${Math.round(done.filter(x => x < 1e9).length / N * 100)}% of runs, median day ${done[N / 2]}, average ${(have90 / N).toFixed(0)} of 120`);
+}

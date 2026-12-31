@@ -1,0 +1,37 @@
+name = "tome-daily-pack"
+main = "worker.mjs"
+compatibility_date = "2026-08-08"
+
+# The daily pack game: serves the page and keeps one binder per Tome subscription.
+# worker.mjs and public/index.html are built from src/ by `python3 build.py`. Don't edit them by hand.
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# Created Dec 31, 2026, with the tables from migrations/0001_binders.sql.
+[[d1_databases]]
+binding = "DB"
+database_name = "tome-daily-pack"
+database_id = "3c63cf00-43d7-4ccd-aeed-d86ec6382318"
+
+# Subscriber check, same one the dashboards use (GET /auth/subscription on tome-proxy).
+# Secret, one of these two:
+#   npx wrangler secret put TOME_INTERNAL_TOKEN   (same value as the other Workers)
+#   npx wrangler secret put BEEHIIV_API_KEY       (used only when the first one is not set)
+[[services]]
+binding = "AUTH"
+service = "tome-proxy"
+
+[vars]
+EXTRA_PACK_FOR = "paid"        # paid = active subscribers on a paid plan; any = every active subscriber
+BEEHIIV_PUBLICATION_ID = "pub_3f3593ed-21b9-42c1-8c63-8cb53bc93b56"
+
+[observability.logs]
+enabled = true
+
+# Per-IP rate limit (1001 to 1005 are taken by the other Workers)
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1006"
+simple = { limit = 60, period = 60 }
