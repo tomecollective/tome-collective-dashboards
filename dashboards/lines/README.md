@@ -23,9 +23,19 @@ Connect it to the repo under Workers Builds like the others so a push deploys.
 
 Ratings come from final scores only, so the same code runs for all three leagues. Each team's rating is its average margin with home court removed and the opponent's rating added back, iterated to convergence (a recency-weighted SRS). Recent games count more where a half-life is set: 10 days for WNBA, 4 weeks for NFL (the half-life is measured in days, not games; an earlier version of this page said games). The NBA runs with no recency decay since the Nov 21, 2026 retune, and caps any single game's margin at 20 points. Playoff games count 1.5×. Teams with few games are shrunk toward league average (8 games WNBA, 20 NBA, 6 NFL before full trust), which matters for the NFL until mid-October.
 
-Projected margin = rating gap + home court (2.5 WNBA, 2.0 NBA, 1.5 NFL) + rest (back-to-back −1.5, one day −0.5, four-plus days +0.5; ignored for NFL) + any manual adjustment you pass. Projected total = each team's recency-weighted points for against the other's points allowed, centered on the live league average (computed from the season's results, not a constant; the constant version ran 13 points hot in the WNBA backtest), minus a playoff adjustment (WNBA −3, NBA −4; both guesses until we've logged a round).
+Projected margin = rating gap + home court (2.5 WNBA, 2.0 NBA, 1.5 NFL) + rest (back-to-back −1.5, one day −0.5, four-plus days +0.5; ignored for NFL) + injuries (NBA, below) + any manual adjustment you pass. Projected total = each team's recency-weighted points for against the other's points allowed, centered on the live league average (computed from the season's results, not a constant; the constant version ran 13 points hot in the WNBA backtest), minus a playoff adjustment (WNBA −3, NBA −4; both guesses until we've logged a round).
 
-Injuries are not automated in v1. Pass them: `&adjust=IND:-3,WAS:+1` means Indiana is 3 points worse than its rating tonight, Washington 1 better. Use on/off net rating if you have it; otherwise the player's share of scoring as a rough cut. Every adjustment you pass is echoed in the response so the preview can print it.
+## Injuries (NBA, added Dec 31, 2026)
+
+A missing regular (10+ points a game) costs his team one point for every ten he averages, scaled by the share of the team's games he has played, because the games he missed are already in the rating. Half as much comes off the total. It works both ways: a star back from a long absence adds the part the rating missed. Questionable counts as half, doubtful as out three times in four, probable as in three times in four. One team never moves more than five points. The code is `injuries.js`; the test, with what it did and did not improve, is `backtest-injuries-2026.md`.
+
+`NBA_INJURIES` in `wrangler.toml` has three settings. **off**: nothing is read. **shadow**: the adjustment is worked out and shown under `injuries.with_injuries`, and the number, the tier and everything drafted from them stay the same. **on**: the number moves. It ships as shadow.
+
+Every NBA game in the projection carries `injuries`: each team's `side` and `total` points, the players behind them (status, scoring average, games played, points), `unclear` (a player the list doesn't explain; he moves nothing), and `text`, one line for the card, like "DEN: no regular missing. MIN: Kuminga out -1.3." `adjust=` still works and replaces the automatic adjustment for that team, so nobody is counted twice.
+
+Where it comes from: BALLDONTLIE's injury list, read at most every 20 minutes, and its box scores, read once a day into KV (`boxes:nba:<season>`; a cold start fills in six game days an hour). If the list is over 12 hours old or the box scores are behind, nothing is adjusted, `injuries.problem` says why, and with the setting on no game is called Strong and `/health` reports it. A late scratch moves the hourly number; a lean already published or logged never changes.
+
+NFL and WNBA have no automatic adjustment. The NFL quarterback versions were tested and did not help. Pass a known one by hand: `&adjust=IND:-3,WAS:+1` means Indiana is 3 points worse than its rating tonight, Washington 1 better. Every adjustment is echoed in the response so the preview can print it.
 
 ## Leans and confidence
 
@@ -84,7 +94,7 @@ A pick on every game, most of them Coin flip or Lean; roughly a third of WNBA ga
 
 ## Tunables
 
-All in `wrangler.toml [vars]`: home court, half-lives (`0` = no recency decay), `<LEAGUE>_PRIOR_GAMES` (games to full trust), `<LEAGUE>_MARGIN_CAP` (points, `0` = off), edge thresholds, playoff weight and total adjustments. Change, redeploy. Read `backtest-2026-nba.md` before changing the NBA values again.
+All in `wrangler.toml [vars]`: home court, half-lives (`0` = no recency decay), `<LEAGUE>_PRIOR_GAMES` (games to full trust), `<LEAGUE>_MARGIN_CAP` (points, `0` = off), edge thresholds, playoff weight and total adjustments, `NBA_INJURIES` (off, shadow, on). Change, redeploy. Read `backtest-2026-nba.md` before changing the NBA values again.
 
 ## Where the line comes from
 

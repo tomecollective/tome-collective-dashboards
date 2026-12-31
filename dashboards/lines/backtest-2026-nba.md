@@ -43,7 +43,7 @@ Tuned on October 20 to November 5 and checked on November 6 to 20, the slower, c
 
 ## What this does not fix
 
-- Injuries. Pass `adjust=` on every slate; it is the only change with a mechanism behind it.
+- Injuries. Pass `adjust=` on every slate; it is the only change with a mechanism behind it. (Dec 31: now automatic, see `backtest-injuries-2026.md`.)
 - The Strong tier. It covers about 40% of side leans and has been the weakest tier. A wide gap usually means the line knows something the model does not.
 
 Do not tune these values again on a sample this size. Revisit once the season has 500 or more graded games, and judge the model by mean error against the line and by closing-line value before the record.

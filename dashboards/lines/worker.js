@@ -5,7 +5,8 @@
 //   GET  /health
 //   GET  /api/lines/ratings?league=wnba[&asof=YYYY-MM-DD]
 //   GET  /api/lines/projection?league=wnba&date=YYYY-MM-DD
-//        optional: &adjust=IND:-3,WAS:+1   (manual points adjustments, e.g. injuries; + helps that team)
+//        optional: &adjust=IND:-3,WAS:+1   (manual points adjustments; + helps that team, and replaces its automatic injury adjustment)
+//        NBA_INJURIES = off | shadow | on: each game carries `injuries` (who is out, what he moves); only "on" changes the number
 //        optional: &lines=<urlencoded JSON> [{"game_id":123,"spread_home":-6.5,"total":177.5}]
 //   POST /api/lines/pick        (admin)  body: {league, game_id, side?: "HOME"|"AWAY", spread_home_at_pick, total_at_pick, total_side?: "OVER"|"UNDER", side_tier?, total_tier?, access?: "free"|"intel", note?, source_post_id?, date?, home?, away?, home_nick?, away_nick?, postseason?}
 //   POST /api/lines/close       (admin)  body: {league, game_id, spread_home_close, total_close}
@@ -30,6 +31,8 @@
 // Every game gets a pick. Confidence comes from |projection - market| against the league's edge threshold:
 //   STRONG  |edge| >= 2 x threshold      LEAN  |edge| >= threshold      COIN FLIP  below it
 // The 2026 WNBA backtest (122 games, Jul 28 - Sep 27) is in backtest-2026-wnba.md: read it before trusting a tier.
+
+import { teamAdjustment, addBoxScores, injuryProblem } from "./injuries.js";
 
 const BDL = "https://api.balldontlie.io";
 const LEAGUE = {
@@ -57,6 +60,7 @@ function cfg(env, league) {
     totalEdge: num(env[`${L}_TOTAL_EDGE`], 4),
     playoffWeight: num(env.PLAYOFF_GAME_WEIGHT, 1.5),
     playoffTotalAdj: num(env[`PLAYOFF_TOTAL_ADJ_${L}`], 0),
+    injuries: ["shadow", "on"].includes(env[`${L}_INJURIES`]) ? env[`${L}_INJURIES`] : "off", // shadow = worked out and shown, not used
   };
 }
 function json(obj, status = 200) {
@@ -444,6 +448,51 @@ function buildRatings(games, league, c, asofDate) {
   return out;
 }
 
+// ---------- INJURIES (NBA) ----------
+// Season totals per team and player, built once a day from BALLDONTLIE box scores: who played, how often, and his scoring.
+// Read-ahead is bounded, so a cold start fills in over a few hourly runs. A day is only added when every team that has a
+// final that day is in the box scores; otherwise the next run tries again.
+const boxKey = (date) => `boxes:nba:${LEAGUE.nba.season(new Date(date + "T00:00:00Z"))}`;
+async function updateBoxTotals(env, maxDays = 6) {
+  const yesterday = new Date(new Date(etDate(new Date().toISOString()) + "T00:00:00Z").getTime() - 864e5).toISOString().slice(0, 10);
+  const totals = (await env.LINES_KV.get(boxKey(yesterday), "json")) || { through: null, teams: {} };
+  const finals = await fetchSeasonGames(env, "nba", yesterday);
+  const left = [...new Set(finals.map(gameDate))].filter((d) => !totals.through || d > totals.through).sort(), days = left.slice(0, maxDays);
+  for (const d of days) {
+    const rows = await bdl(env, "nba", "stats", { dates: [d] });
+    const inBox = new Set(rows.map((x) => abbr(x.team)));
+    const need = finals.filter((g) => gameDate(g) === d).flatMap((g) => [abbr(g.home_team), abbr(g.visitor_team)]);
+    const missing = need.filter((t) => !inBox.has(t));
+    if (missing.length) { await env.LINES_KV.put(boxKey(yesterday), JSON.stringify(totals)); return { through: totals.through, waiting: d, missing }; }
+    addBoxScores(totals, d, rows, abbr);
+  }
+  const done = left.length === days.length && totals.checked !== yesterday;
+  if (done) totals.checked = yesterday;
+  if (days.length || done) await env.LINES_KV.put(boxKey(yesterday), JSON.stringify(totals));
+  return { through: totals.through, added: days.length };
+}
+// The league's current injury list, read at most every 20 minutes. If a read fails, the last good list stays with its own time.
+async function fetchInjuries(env) {
+  const saved = await env.LINES_KV.get("injuries:nba", "json");
+  if (saved && Date.now() - Date.parse(saved.at) < 20 * 60e3) return saved;
+  try {
+    const rows = await bdl(env, "nba", "player_injuries");
+    if (!rows.length) return saved; // a league with nobody hurt is a bad read, not good news
+    const rec = { at: new Date().toISOString(), players: Object.fromEntries(rows.filter((x) => x.player?.id != null).map((x) => [x.player.id, { status: x.status || null, note: String(x.description || x.return_date || "").slice(0, 160) || null }])) };
+    await env.LINES_KV.put("injuries:nba", JSON.stringify(rec));
+    return rec;
+  } catch (e) { return saved; }
+}
+async function loadInjuries(env, date) {
+  const [totals, feed] = await Promise.all([env.LINES_KV.get(boxKey(date), "json"), fetchInjuries(env)]);
+  return { totals, feed, problem: injuryProblem({ totals, feed, date, now: Date.now() }) };
+}
+// One line a preview can print or a person can check: "MIN: Kuminga out -1.3, Edwards out -0.4".
+function injuryText(team, a) {
+  const hit = a.players.filter((p) => p.points <= -0.1 || p.points >= 0.5);
+  return hit.length ? `${team}: ${hit.map((p) => `${p.name} ${p.status.toLowerCase()} ${p.points > 0 ? "+" : ""}${p.points}`).join(", ")}` : `${team}: no regular missing`;
+}
+
 function restAdj(league, lastDate, gameDate_) {
   if (!lastDate) return 0;
   const days = (new Date(gameDate_ + "T00:00:00Z") - new Date(lastDate + "T00:00:00Z")) / 864e5;
@@ -463,7 +512,8 @@ function parseAdjust(s) {
   return out;
 }
 
-function project(league, c, ratings, g, adjust, postseason) {
+// inj: { home: {side, total}, away: {side, total} } from injuries.js; + helps that team. Left out, nothing changes.
+function project(league, c, ratings, g, adjust, postseason, inj = null) {
   const h = abbr(g.home_team), v = abbr(g.visitor_team);
   const avg = ratings.leagueAvg ?? LEAGUE_AVG_PTS[league];
   const H = ratings[h] || { rating: 0, pf: avg, pa: avg, games: 0, lastDate: null };
@@ -472,16 +522,16 @@ function project(league, c, ratings, g, adjust, postseason) {
   const restH = restAdj(league, H.lastDate, gd), restV = restAdj(league, V.lastDate, gd);
   const daysSince = (last) => (last ? Math.round((new Date(gd + "T00:00:00Z") - new Date(last + "T00:00:00Z")) / 864e5) : null);
   const adjH = adjust[h] || 0, adjV = adjust[v] || 0;
-  const margin = (H.rating - V.rating) + c.hca + (restH - restV) + (adjH - adjV); // positive = home favored
+  const margin = (H.rating - V.rating) + c.hca + (restH - restV) + (adjH - adjV) + ((inj?.home.side || 0) - (inj?.away.side || 0)); // positive = home favored
   // each team's expected points: its offense vs the other's defense, centered on league average
   const ptsH = H.pf + V.pa - avg + adjH / 2;
   const ptsV = V.pf + H.pa - avg + adjV / 2;
-  let total = ptsH + ptsV + (postseason ? c.playoffTotalAdj : 0);
+  let total = ptsH + ptsV + (postseason ? c.playoffTotalAdj : 0) + (inj?.home.total || 0) + (inj?.away.total || 0);
   return {
     game_id: g.id, date: gd, home: h, away: v, postseason,
     projected_spread_home: +(-margin).toFixed(1),   // quoted like a book: home -6.5
     projected_total: +total.toFixed(1),
-    inputs: { league_avg_pts: avg, home_rating: H.rating, away_rating: V.rating, hca: c.hca, rest_home: restH, rest_away: restV, days_since_home: daysSince(H.lastDate), days_since_away: daysSince(V.lastDate), adjust_home: adjH, adjust_away: adjV, home_games: H.games, away_games: V.games, home_pf_pa: [H.pf, H.pa], away_pf_pa: [V.pf, V.pa] },
+    inputs: { league_avg_pts: avg, home_rating: H.rating, away_rating: V.rating, hca: c.hca, rest_home: restH, rest_away: restV, days_since_home: daysSince(H.lastDate), days_since_away: daysSince(V.lastDate), adjust_home: adjH, adjust_away: adjV, injuries_home: inj?.home.side || 0, injuries_away: inj?.away.side || 0, home_games: H.games, away_games: V.games, home_pf_pa: [H.pf, H.pa], away_pf_pa: [V.pf, V.pa] },
   };
 }
 
@@ -491,7 +541,8 @@ function tier(edge, threshold) {
   return a >= 2 * threshold ? "STRONG" : a >= threshold ? "LEAN" : "COIN FLIP";
 }
 // Always returns a pick on both markets; the tier says how much to trust it.
-function lean(p, market, c) {
+// noStrong: the injury list should have been used and couldn't be, so the gap isn't worth the word Strong.
+function lean(p, market, c, noStrong = false) {
   const out = { side: null, side_pick: null, side_edge: null, side_tier: null, total: null, total_pick: null, total_edge: null, total_tier: null };
   if (market?.spread_home != null) {
     const edge = +(market.spread_home - p.projected_spread_home).toFixed(1); // >0 means home is better value than book says
@@ -508,6 +559,7 @@ function lean(p, market, c) {
     out.total_tier = tier(edge, c.totalEdge);
     out.total = `${out.total_pick} ${market.total}`;
   }
+  if (noStrong) for (const k of ["side_tier", "total_tier"]) if (out[k] === "STRONG") { out[k] = "LEAN"; out.tier_note = "Strong held back: the injury list could not be used"; }
   return out;
 }
 
@@ -552,13 +604,27 @@ async function handleProjection(url, env) {
   if (url.searchParams.get("market") !== "0") {
     try { [mkt, tr] = await Promise.all([fetchMarket(env, league, date), trends(env, league, date, league === "nfl" ? 5 : 10, league === "nfl" ? 120 : 60)]); } catch (e) { mkt = { error: e.message, games: [] }; }
   }
+  const inj = league === "nba" && c.injuries !== "off" ? await loadInjuries(env, date) : null;
   const mktByNick = Object.fromEntries((mkt?.games || []).map((m) => [`${m.away_nick}@${m.home_nick}`, m]));
   const games = slate.filter((g) => !isExhibition(g, league)).map((g) => {
-    const p = project(league, c, ratings, g, adjust, isPostseason(g));
+    // A manual adjust= for a team replaces the automatic one, so nobody is counted twice.
+    const none = { side: 0, total: 0, players: [], unclear: [] };
+    const auto = (t) => (t in adjust ? { ...none, manual: adjust[t] } : teamAdjustment(inj.totals.teams[t], inj.feed.players, (id) => (inj.totals.now?.[id] && inj.totals.now[id] !== t ? inj.totals.now[id] : null)));
+    const sides = inj && !inj.problem ? { home: auto(abbr(g.home_team)), away: auto(abbr(g.visitor_team)) } : null;
+    const on = c.injuries === "on";
+    const p = project(league, c, ratings, g, adjust, isPostseason(g), on ? sides : null);
     const hn = nick(g.home_team?.full_name || g.home_team?.name), vn = nick(g.visitor_team?.full_name || g.visitor_team?.name);
     const m = mktByNick[`${vn}@${hn}`] || null;
     const market = byId[String(g.id)] || (m && m.spread_home.close != null ? { spread_home: m.spread_home.close, total: m.total.close, source: lineSource(m) } : null);
-    const L = lean(p, market, c);
+    const L = lean(p, market, c, on && !!inj?.problem);
+    let injuries = null;
+    if (inj) {
+      injuries = { mode: c.injuries, applied: on && !!sides, as_of: inj.feed?.at || null, box_scores_through: inj.totals?.through || null, ...(inj.problem ? { problem: inj.problem } : {}) };
+      if (sides) {
+        const w = on ? null : project(league, c, ratings, g, adjust, isPostseason(g), sides);
+        Object.assign(injuries, { ...sides, text: `${injuryText(p.away, sides.away)}. ${injuryText(p.home, sides.home)}.` }, w ? { with_injuries: { projected_spread_home: w.projected_spread_home, projected_total: w.projected_total, lean: lean(w, market, c) } } : {});
+      }
+    }
     const card = m ? {
       line: { spread_home_open: m.spread_home.open, spread_home_now: m.spread_home.close, total_open: m.total.open, total_now: m.total.close, book: m.spread_home.book, as_of: m.line_at || mkt.fetched_at || null, kept: !!m.line_kept,
         spread_move: m.spread_home.open != null && m.spread_home.close != null ? +(m.spread_home.close - m.spread_home.open).toFixed(1) : null,
@@ -568,7 +634,7 @@ async function handleProjection(url, env) {
       rest: { home_days_since: p.inputs.rest_home, away_days_since: p.inputs.rest_away, home_days: p.inputs.days_since_home, away_days: p.inputs.days_since_away },
       league,
     } : null;
-    return { ...p, home_nick: hn, away_nick: vn, market, lean: L, card };
+    return { ...p, home_nick: hn, away_nick: vn, market, lean: L, ...(injuries ? { injuries } : {}), card };
   });
   const count = (k) => games.reduce((acc, g) => { const t = g.lean[k]; if (t) acc[t] = (acc[t] || 0) + 1; return acc; }, {});
   return json({ league, date, games_used_for_ratings: hist.length, ...(hist.noScore ? { games_without_score: hist.noScore } : {}), league_avg_pts: ratings.leagueAvg ?? null, market_source: mkt?.error ? `unavailable: ${mkt.error}` : (mkt ? `sportsbookreview${mkt.refresh_error ? ` (last saved read; ${mkt.refresh_error})` : ""}` : "lines param only"),
@@ -1132,6 +1198,8 @@ export default {
     try { await runIngest(env, 48); } catch (e) { await env.LINES_KV.put("ingest:last", JSON.stringify({ at: new Date().toISOString(), error: e.message })); }
     // Finals for cards the nightly pass read too early (late games), so the ledger and the mirror below see them graded.
     try { await refreshPendingMarkets(env); } catch (e) { /* the next hourly run retries */ }
+    // Yesterday's box scores, for the injury adjustment.
+    if (cfg(env, "nba").injuries !== "off" && MIRROR_MONTHS.nba.includes(new Date().getUTCMonth() + 1)) { try { await updateBoxTotals(env); } catch (e) { await env.LINES_KV.put("boxes:last_error", JSON.stringify({ at: new Date().toISOString(), error: e.message })); } }
     // Then copy today's numbers into D1 for the drafting routines (after ingest, so new cards are graded).
     if (env.ROUTINE_DB) { try { await mirrorToD1(env); } catch (e) { await env.LINES_KV.put("d1mirror:last", JSON.stringify({ at: new Date().toISOString(), error: e.message })); } }
   },
@@ -1145,6 +1213,7 @@ export default {
         if (!env.BEEHIIV_API_KEY || !env.BEEHIIV_PUBLICATION_ID) problems.push("ingest: Beehiiv secrets not set");
         else if (!ing) problems.push("ingest: never ran");
         else { if (ing.error) problems.push(`ingest: ${ing.error}`); if (ing.unparsed) problems.push(`ingest: ${ing.unparsed} card(s) did not parse`); if (Date.now() - new Date(ing.at).getTime() > 3 * 36e5) problems.push("ingest: last run more than 3h ago"); }
+        if (cfg(env, "nba").injuries === "on" && MIRROR_MONTHS.nba.includes(new Date().getUTCMonth() + 1)) { const i = await loadInjuries(env, etDate(new Date().toISOString())); if (i.problem) problems.push(`injuries: ${i.problem}`); }
         return json({ ok: !problems.length, leagues: Object.keys(LEAGUE), configured: !!env.BALLDONTLIE_API_KEY, ingest: ing ? { at: ing.at, posts: ing.posts?.length || 0, logged: ing.logged, unparsed: ing.unparsed, error: ing.error } : null, problems });
       }
       if (url.pathname === "/api/lines/ingest/status") return json((await env.LINES_KV.get("ingest:last", "json")) || { never: true });
