@@ -40,6 +40,8 @@ WNBA_HALF_LIFE = "10"
 NBA_HALF_LIFE = "0"
 NBA_PRIOR_GAMES = "20"
 NBA_MARGIN_CAP = "20"
+# Injuries (injuries.js, backtest-injuries-2026.md): off, shadow (worked out and shown, number unchanged) or on.
+NBA_INJURIES = "shadow"
 NFL_HALF_LIFE = "4"
 WNBA_SIDE_EDGE = "2.5"
 WNBA_TOTAL_EDGE = "4"
