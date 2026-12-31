@@ -19,3 +19,16 @@ CREATE INDEX IF NOT EXISTS rounds_by_week ON rounds (week, score);
 
 -- Made-up names for the leaderboard.
 CREATE TABLE IF NOT EXISTS nicks (sub_id TEXT PRIMARY KEY, nick TEXT NOT NULL UNIQUE);
+
+-- Who can gift packs. Add a row by hand; the site has no way to change this table.
+CREATE TABLE IF NOT EXISTS admins (sub_id TEXT PRIMARY KEY);
+
+-- Packs sent as gifts. sub_id is one reader, or * for everyone who has a binder when it's sent.
+CREATE TABLE IF NOT EXISTS gifts (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  sub_id  TEXT    NOT NULL,
+  packs   INTEGER NOT NULL,        -- bonus packs of five cards
+  tales   INTEGER NOT NULL,        -- Storybook packs of one card
+  rid     TEXT    NOT NULL UNIQUE, -- one per press of Send, so a repeat sends nothing
+  sent_at TEXT    NOT NULL
+);

@@ -5,24 +5,26 @@
    to see how long the binder takes to fill.
    ============================================================ */
 const CONFIG = {
-  GAME_NAME: "Playbook",     // working name
-  NAME_IDEAS: ["Playbook", "Full Court Press", "Rebound", "Hardcover Hoops", "Bookmarked"], // the test tools flip through these
+  GAME_NAME: "Playbook",     // the collecting side. The hoop game's own name is GAME, below.
   CARDS_PER_PACK: 5,
   // Pull rates per card, in percent. They must add up to 100.
   RATES: { base: 54, uncommon: 27, rare: 13, legendary: 5, story: 1 },
-  // How many cards in a hundred come out foil. Any city card in any of the four rarities can. The binder counts one of each card; foils are an extra layer on top.
+  // Only these come in a foil version, and FOIL is how many of them in a hundred do. Rares, legendaries and Storybook cards have one version each, with a shine of their own.
+  FOIL_IN: ["base", "uncommon"],
   FOIL: 5,
   // Spares of one rarity needed for a one-card pack of the same rarity. The card is random, so it may be another spare.
-  EXCHANGE: { base: 10, uncommon: 5, rare: 2, legendary: 1 },
+  EXCHANGE: { base: 10, uncommon: 5, rare: 2, legendary: 2 },
+  // The chance, in percent, that a swap gives a card one rarity up. For legendaries that's a Storybook card you don't have.
+  SWAP_UP: 10,
   SUBSCRIBER_EXTRA_PACK: true, // for paid subscribers
   TIME_ZONE: "America/Chicago", // a new day starts at midnight here
   FIRST_SEASON: "2027-Q1",    // days before this quarter count toward it (a preseason)
-  // Day streaks. Rewards are in the game only.
-  STREAK: { foil: 3, foilRepeats: true, secret: 7, goldBack: 30 },
+  // Rewards for coming back, all in the game only. pack and rare count days in a row, foil counts every day the daily pack is opened, and all three repeat.
+  STREAK: { pack: 5, foil: 7, rare: 15 },
   // The game and the weekly leaderboard. How it plays is in src/round.js.
   GAME: "Buckets",
-  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once.
-  BOARD: { show: 25, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
+  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once. First place also gets firstStory Storybook packs.
+  BOARD: { show: 25, firstStory: 1, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
@@ -55,22 +57,22 @@ const CAST = [
   { id:"mke", city:"Milwaukee",     what:"stag",              a:"#B97745", b:"#F7DDB8", c:"#8C5A35", d:"#5B3A26", bg:"#9AD4F0", bg2:"#F9C4D8", hr:-110 },
   // Southeast
   { id:"atl", city:"Atlanta",       what:"hawk",              a:"#A9623A", b:"#F6DFC0", c:"#FFC93C", d:"#6B3A24", bg:"#A6E3E9", bg2:"#D6C2FF", hr:-120 },
-  { id:"clt", city:"Charlotte",     what:"hornet",            a:"#FFC933", b:"#E8F7FF", c:"#4A3427", d:"#FF9A2E", bg:"#FFB9C9", bg2:"#B8E8A0", hr:-65, metal:"platinum" },
+  { id:"clt", city:"Charlotte",     what:"hornet",            a:"#FFC933", b:"#E8F7FF", c:"#4A3427", d:"#FF9A2E", bg:"#FFB9C9", bg2:"#B8E8A0", hr:-65 },
   { id:"mia", city:"Miami",         what:"flame",             a:"#FF6B3D", b:"#FFD84D", c:"#FFA02E", d:"#FFF3B8", bg:"#8FE3E0", bg2:"#D6C2FF", hr:160, allC:true },
   { id:"orl", city:"Orlando",       what:"top hat and wand",         a:"#5A3F7E", b:"#FFFFFF", c:"#FF6F9C", d:"#FFD94A", bg:"#A5E8C8", bg2:"#FFD9A0", hr:70 },
   { id:"dcx", city:"Washington",    what:"wizard hat",        a:"#5B63C9", b:"#A9B0F5", c:"#FFD94A", d:"#FF9CC2", bg:"#FFC98F", bg2:"#BFEFD8", hr:80 },
   // Mountains and north
-  { id:"den", city:"Denver",        what:"gold nugget",       a:"#FFC02E", b:"#FFE98F", c:"#E8960F", d:"#9A5B34", bg:"#C9B0F2", bg2:"#9DE5C8", hr:250, allC:true, metal:"platinum" },
+  { id:"den", city:"Denver",        what:"gold nugget",       a:"#FFC02E", b:"#FFE98F", c:"#E8960F", d:"#9A5B34", bg:"#C9B0F2", bg2:"#9DE5C8", hr:250, allC:true },
   { id:"msp", city:"Minnesota",     what:"wolf on a log",     a:"#8E99A8", b:"#FFFFFF", c:"#A8683C", d:"#5D6675", bg:"#FFCF7A", bg2:"#FFB9CF", hr:60, keepB:true },
   { id:"okc", city:"Oklahoma City", what:"storm cloud",       a:"#8C86A8", b:"#C9C4DE", c:"#FFE04A", d:"#7CC7E8", bg:"#A8EBC8", bg2:"#FFC2B0", hr:-70 },
   { id:"pdx", city:"Portland",      what:"trail sign", a:"#B9793F", b:"#E9B878", c:"#FFD94A", d:"#4E8F5B", bg:"#A9D9F5", bg2:"#FFD0B0", hr:170 },
-  { id:"slc", city:"Utah",          what:"saxophone",         a:"#FFB93B", b:"#FFE59A", c:"#FFFFFF", d:"#C67A14", bg:"#FF9F90", bg2:"#BFE3FF", hr:150, metal:"platinum" },
+  { id:"slc", city:"Utah",          what:"saxophone",         a:"#FFB93B", b:"#FFE59A", c:"#FFFFFF", d:"#C67A14", bg:"#FF9F90", bg2:"#BFE3FF", hr:150 },
   // West coast
   { id:"sfo", city:"Golden State",      what:"warrior helmet",    a:"#C9A063", b:"#F2DCA6", c:"#EF5B5B", d:"#8B6A3A", bg:"#F5B5D8", bg2:"#A9E6DC", hr:170 },
   { id:"lax", city:"Los Angeles",   what:"clipper ship",      a:"#A5623A", b:"#FFF8E4", c:"#3FA6C9", d:"#7A4A24", bg:"#FFDF7E", bg2:"#FFB9A8", hr:180, keepB:true },
   { id:"hwd", city:"Los Angeles",   what:"lake with a canoe", a:"#38AFC4", b:"#A6E9EE", c:"#E9573F", d:"#3F9A63", bg:"#FFC3A0", bg2:"#D3EE9A", hr:140 },
-  { id:"phx", city:"Phoenix",       what:"sun and cactus",    a:"#FFC933", b:"#FFE98F", c:"#FF9A2E", d:"#3F9F74", bg:"#8FD8F0", bg2:"#FFC0B8", hr:-70, metal:"platinum" },
-  { id:"sac", city:"Sacramento",    what:"crown",             a:"#FFC93C", b:"#FFE98F", c:"#E8505B", d:"#35A98F", bg:"#9DDDE8", bg2:"#FFC4B8", hr:110, metal:"platinum" },
+  { id:"phx", city:"Phoenix",       what:"sun and cactus",    a:"#FFC933", b:"#FFE98F", c:"#FF9A2E", d:"#3F9F74", bg:"#8FD8F0", bg2:"#FFC0B8", hr:-70 },
+  { id:"sac", city:"Sacramento",    what:"crown",             a:"#FFC93C", b:"#FFE98F", c:"#E8505B", d:"#35A98F", bg:"#9DDDE8", bg2:"#FFC4B8", hr:110 },
   // Southwest
   { id:"dal", city:"Dallas",        what:"wild horse",        a:"#C98A52", b:"#F4D2A5", c:"#5B3A26", d:"#3E291D", bg:"#A9E6DC", bg2:"#FFD27F", hr:-120 },
   { id:"hou", city:"Houston",       what:"rocket",            a:"#F7F7F2", b:"#CFE3EA", c:"#F2803A", d:"#3CB9C9", bg:"#B7A5F2", bg2:"#C5EF95", hr:150, allC:true },
@@ -87,7 +89,7 @@ const STORIES = [
   { id:"s1b", season:"2027-Q1", title:"Mexico City",     cities:["Denver", "Indiana"],            date:"November 7, 2026" },
   { id:"s1c", season:"2027-Q1", title:"December Final",  cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
   { id:"s1d", season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
-  { id:"s1e", season:"2027-Q1", title:"New Year's Day",  cities:["Dallas", "Houston"],            date:"January 1, 2027" },
+  { id:"s1e", season:"2027-Q1", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
 ];
 const SECRET = { id:"tome", city:"Tome Collective", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
 /* ---------- Game rules. No drawing here, so the tests can run this file by itself. ---------- */
@@ -117,10 +119,12 @@ const freshDay = d => ({ d, opened: { daily: false, subscriber: false, hoop: fal
 const weekOf = day => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7)); // the Monday
 const freshWeek = k => ({ k, days: {} }); // the best score of each day
 const freshState = day => ({ v: 1, offset: 0, subscriber: false, sound: false, cur: freshBinder(quarterOf(day)), shelf: [],
-  streak: { n: 0, last: "", best: 0 }, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, last: null, stats: { packs: 0, best: 0 } });
+  streak: { n: 0, last: "", best: 0 }, days: 0, rarePack: 0, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, tale: 0, gave: null, last: null, stats: { packs: 0, best: 0 } });
 function mend(S) { // saves from the earlier previews
   if (!S.today.round) { const r = S.today.rounds?.hoop, o = S.today.opened; S.today = { ...freshDay(S.today.d), opened: { daily: !!o.daily, subscriber: !!o.subscriber, hoop: !!o.hoop }, round: { n: r?.done ? 1 : 0, best: r?.score || 0 } }; }
-  if (!S.week?.days) S.week = { k: weekOf(S.today.d), days: S.week?.hoop || {} }; if (!S.due?.days) S.due = null; S.held = S.held || 0; S.last = S.last?.score ? S.last : null; if (typeof S.stats.best !== "number") S.stats = { packs: S.stats.packs, best: S.stats.best?.hoop || 0 }; return S;
+  if (!S.week?.days) S.week = { k: weekOf(S.today.d), days: S.week?.hoop || {} }; if (!S.due?.days) S.due = null; S.held = S.held || 0; S.tale = S.tale || 0; S.rarePack = S.rarePack || 0; S.days = S.days || S.streak.best; S.last = S.last?.score ? S.last : null; if (typeof S.stats.best !== "number") S.stats = { packs: S.stats.packs, best: S.stats.best?.hoop || 0 };
+  for (const B of [S.cur, ...S.shelf]) for (const id in B.cards) if (!canFoil(id)) delete B.cards[id].f; // rares and legendaries used to have foils
+  return S;
 }
 
 /* Moves the save to `day`: new packs each day, a new binder each season. */
@@ -136,22 +140,29 @@ function rollTo(S, day) {
   return { changed, newSeason };
 }
 const liveStreak = S => S.streak.last && daysBetween(S.streak.last, S.today.d) <= 1 ? S.streak.n : 0;
-const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0);
-const PACKS = ["daily", "subscriber", "hoop", "held"], packsReady = S => PACKS.filter(k => packReady(S, k));
+const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "rarePack" && S.rarePack > 0);
+const PACKS = ["daily", "subscriber", "hoop", "held", "rarePack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
 
 function rollRarity(rnd) { let x = rnd() * 100; for (const r in CONFIG.RATES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
 const rollCard = (rnd, season) => { let r = rollRarity(rnd); if (r === "story") { const s = storiesOf(season); if (s.length) return s[Math.floor(rnd() * s.length)]; r = "legendary"; } return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
+const canFoil = id => CONFIG.FOIL_IN.includes(rarityOf(id)), FOIL_IDS = CARD_IDS.filter(canFoil);
 /* In a binder, n is every copy of a card and f is how many of those are foil. */
 const give = (S, id) => { const c = S.cur.cards[id] || (S.cur.cards[id] = { n: 0 }); c.n++; return c.n === 1; };
+/* A foil you don't have yet, from the base and uncommon cards. */
+function freeFoil(S, rnd) { const left = FOIL_IDS.filter(id => !S.cur.cards[id]?.f); if (!left.length) return null; const id = left[Math.floor(rnd() * left.length)], c = { id, isNew: give(S, id) }; turnFoil(S, c); return id; }
+/* A Storybook pack holds one Storybook card, one you don't have yet until you have all five. */
+const rollTale = (S, rnd) => { const all = storiesOf(S.cur.season), left = all.filter(id => !S.cur.cards[id]), from = left.length ? left : all.length ? all : idsOf("legendary"); return from[Math.floor(rnd() * from.length)]; };
 const plainOf = c => c ? c.n - (c.f || 0) : 0;
 function turnFoil(S, c) { const h = S.cur.cards[c.id]; c.foil = true; h.f = (h.f || 0) + 1; c.newFoil = h.f === 1; }
-const foilRoll = (S, cards, rnd) => { for (const c of cards) if (rarityOf(c.id) !== "story" && rnd() * 100 >= 100 - CONFIG.FOIL) turnFoil(S, c); };
+const foilRoll = (S, cards, rnd) => { for (const c of cards) if (canFoil(c.id) && rnd() * 100 >= 100 - CONFIG.FOIL) turnFoil(S, c); };
 
 /* True once per season, on the pack that completes the binder. */
-const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.length) return false; S.cur.toldFull = true; return true; };
+const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.length) return false; S.cur.toldFull = S.cur.secret = S.goldBack = true; return true; }; // the full binder brings the secret card and gold card backs
 /* Opens a pack: cards go in the binder at once, so closing the page mid-reveal loses nothing. */
 function openPack(S, kind, rnd = Math.random) {
   if (!packReady(S, kind)) return null;
+  if (kind === "tale" || kind === "rarePack") { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, "rare"), pool = left.length ? left : idsOf("rare"), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // a rare you don't have yet, until you have them all
+    return { kind, single: true, rewards: [], cards: [{ id, isNew: give(S, id), foil: false }], full: justFilled(S) }; }
   if (kind === "held") S.held--; else S.today.opened[kind] = true; S.stats.packs++;
   const cards = Array.from({ length: CONFIG.CARDS_PER_PACK }, () => { const id = rollCard(rnd, S.cur.season); return { id, isNew: give(S, id), foil: false }; }); foilRoll(S, cards, rnd);
   const rewards = [];
@@ -159,14 +170,10 @@ function openPack(S, kind, rnd = Math.random) {
     const K = CONFIG.STREAK, day = S.today.d;
     S.streak.n = S.streak.last && daysBetween(S.streak.last, day) === 1 ? S.streak.n + 1 : 1;
     S.streak.last = day; S.streak.best = Math.max(S.streak.best, S.streak.n);
-    const n = S.streak.n;
-    if (n === K.foil || (K.foilRepeats && n % K.foil === 0)) {
-      const best = cards.filter(c => rarityOf(c.id) !== "story").sort((a, b) => RARITIES.indexOf(rarityOf(b.id)) - RARITIES.indexOf(rarityOf(a.id)))
-        .find(c => !c.foil && !S.cur.cards[c.id].f);
-      if (best) { turnFoil(S, best); rewards.push({ type: "foil", id: best.id, n }); }
-    }
-    if (n >= K.secret && !S.cur.secret) { S.cur.secret = true; rewards.push({ type: "secret", n }); }
-    if (n >= K.goldBack && !S.goldBack) { S.goldBack = true; rewards.push({ type: "goldBack", n }); }
+    const n = S.streak.n, d = ++S.days;
+    if (n % K.pack === 0) { S.held++; rewards.push({ type: "pack", n }); }
+    if (d % K.foil === 0) { const id = freeFoil(S, rnd); if (!id) S.held++; rewards.push(id ? { type: "foil", id, n: d } : { type: "pack", n: d, all: true }); } // every foil found: a bonus pack instead
+    if (n % K.rare === 0) { S.rarePack++; rewards.push({ type: "rarePack", n }); }
   }
   return { kind, cards, rewards, full: justFilled(S) };
 }
@@ -175,21 +182,28 @@ function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; con
 const weekBest = w => Math.max(0, ...Object.values(w.days));
 const boardPacks = place => (CONFIG.BOARD.packs.find(p => place && place <= p.to) || { n: 0 }).n;
 function settleWeek(S, at) { // at: { place, of, score } for the player's highest place, or null
-  const n = at ? boardPacks(at.place) : 0; S.last = { k: S.due.k, place: at ? at.place : 0, of: at ? at.of : 0, score: at ? at.score : 0, packs: n, seen: false }; S.held += n; S.due = null;
+  const n = at ? boardPacks(at.place) : 0, tale = at && at.place === 1 ? CONFIG.BOARD.firstStory : 0; S.tale += tale; S.last = { k: S.due.k, place: at ? at.place : 0, of: at ? at.of : 0, score: at ? at.score : 0, packs: n, tale, seen: false }; S.held += n; S.due = null;
 }
+/* Packs Tome sent as a gift. */
+function giveGift(S, packs, tales) { S.held += packs; S.tale += tales; const g = S.gave && !S.gave.seen ? S.gave : { packs: 0, tales: 0 }; S.gave = { packs: g.packs + packs, tales: g.tales + tales, seen: false }; }
+const GIFT = { packs: 10, tales: 3 }; // the most in one gift
 const idsOf = r => CAST.map(c => c.id + "-" + r);
 const sparesOf = (B, r) => idsOf(r).reduce((s, id) => s + Math.max(0, plainOf(B.cards[id]) - 1), 0);
 const missingOf = (B, r) => idsOf(r).filter(id => !B.cards[id]);
-const ownedCount = B => CARD_IDS.filter(id => B.cards[id]).length, foilCount = B => CARD_IDS.filter(id => B.cards[id]?.f).length;
+const ownedCount = B => CARD_IDS.filter(id => B.cards[id]).length, foilCount = B => FOIL_IDS.filter(id => B.cards[id]?.f).length;
 function spend(B, r, k) { // takes from the tallest pile first, never the last regular copy and never a foil
   while (k--) { const id = idsOf(r).reduce((m, x) => plainOf(B.cards[x]) > plainOf(B.cards[m]) ? x : m); B.cards[id].n--; }
 }
-const canExchange = (S, r) => missingOf(S.cur, r).length > 0 && sparesOf(S.cur, r) >= CONFIG.EXCHANGE[r];
-function exchange(S, r, rnd = Math.random) { // spares become a one-card pack: a random city in the same rarity
+const storyLeft = B => storiesOf(B.season).filter(id => !B.cards[id]);
+const UP = { base: "uncommon", uncommon: "rare", rare: "legendary" };
+const canUp = (B, r) => r === "legendary" ? storyLeft(B).length > 0 : missingOf(B, UP[r]).length > 0; // is there something one rarity up still to find?
+const canExchange = (S, r) => sparesOf(S.cur, r) >= CONFIG.EXCHANGE[r] && (missingOf(S.cur, r).length > 0 || canUp(S.cur, r));
+function exchange(S, r, rnd = Math.random) { // spares become a one-card pack: a random city in the same rarity, or now and then one up
   if (!canExchange(S, r)) return null;
-  spend(S.cur, r, CONFIG.EXCHANGE[r]); S.stats.packs++;
-  const id = CAST[Math.floor(rnd() * CAST.length)].id + "-" + r, cards = [{ id, isNew: give(S, id), foil: false }]; foilRoll(S, cards, rnd);
-  return { kind: r, single: true, rewards: [], cards, full: justFilled(S) };
+  const B = S.cur, lucky = canUp(B, r) && rnd() * 100 < CONFIG.SWAP_UP;
+  spend(B, r, CONFIG.EXCHANGE[r]); S.stats.packs++;
+  const id = lucky && r === "legendary" ? rollTale(S, rnd) : CAST[Math.floor(rnd() * CAST.length)].id + "-" + (lucky ? UP[r] : r), cards = [{ id, isNew: give(S, id), foil: false }]; foilRoll(S, cards, rnd);
+  return { kind: r, swap: true, up: lucky, single: true, rewards: [], cards, full: justFilled(S) };
 }
 /* ---------- The game: catch basketballs in the hoop, against the clock. Pure rules: the same seed and the same moves always give the same score,
    so the server can replay a round and check it. No sin or cos here: they can differ between browsers. ---------- */
@@ -299,7 +313,28 @@ async function guestSeed(env, now) { const t = now.toString(36) + "." + Math.flo
 async function guestRound(env, g, now) { const m = g && /^g\.(([0-9a-z]{6,10})\.[0-9a-z]{1,7})\.([0-9a-f]{20})$/.exec(g.seed); if (!m || m[3] !== await sign(env, m[1])) return null;
   const at = parseInt(m[2], 36), R = dayKey(at) === dayKey(now) && replay(g.seed, g.moves); return R && R.score && R.t / HOOP.tps * 1000 <= now - at + 3000 ? R : null; }
 const LATE = 15 * 6e4; // a round begun before midnight may finish a little after it, and a week is settled once those are in
-const PATHS = ["me", "open", "swap", "start", "finish", "board", "nick", "guest"].map(p => "/api/" + p);
+/* Gifts. An admin (a subscription id in the admins table) sends packs to one player or to everyone who has a binder.
+   Each binder remembers the last gift it has seen, so each one arrives once, and a new binder starts after the gifts already sent. */
+const isAdmin = async (env, sub) => !!await env.DB.prepare("SELECT 1 AS yes FROM admins WHERE sub_id = ?1").bind(sub).first();
+async function openGifts(env, S, sub, fresh) {
+  if (fresh || typeof S.gift !== "number") { S.gift = (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM gifts WHERE id > ?1").bind(0).first()).id; return true; }
+  const { results } = await env.DB.prepare("SELECT id, packs, tales FROM gifts WHERE id > ?1 AND (sub_id = ?2 OR sub_id = '*') ORDER BY id").bind(S.gift, sub).all();
+  for (const g of results) { giveGift(S, g.packs, g.tales); S.gift = g.id; } return results.length > 0;
+}
+async function adminDesk(env, sub, body, now) {
+  let sent = null, error = "";
+  if (body.gift) { const g = body.gift, whole = (v, top) => Number.isInteger(v) && v >= 0 && v <= top, rid = /^[\w-]{8,40}$/.test(g.rid) ? g.rid : null;
+    if (!rid || !whole(g.packs, GIFT.packs) || !whole(g.tales, GIFT.tales) || !(g.packs + g.tales)) error = "amount"; else {
+      const all = g.to === "*", key = String(g.to || "").trim(), who = all ? null : await env.DB.prepare("SELECT b.sub_id, n.nick FROM binders b LEFT JOIN nicks n ON n.sub_id = b.sub_id WHERE b.sub_id = ?1 OR n.nick = ?2 COLLATE NOCASE").bind(subId(key) || "", key).first();
+      if (!all && !who) error = "nobody"; else {
+        await env.DB.prepare("INSERT INTO gifts (sub_id, packs, tales, rid, sent_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(rid) DO NOTHING").bind(all ? "*" : who.sub_id, g.packs, g.tales, rid, new Date(now).toISOString()).run(); // the same request twice sends one gift
+        sent = { to: all ? "everyone" : who.nick || "that reader", packs: g.packs, tales: g.tales }; } } }
+  const { results: players } = await env.DB.prepare("SELECT n.nick FROM binders b JOIN nicks n ON n.sub_id = b.sub_id ORDER BY b.updated_at DESC LIMIT ?1").bind(500).all();
+  const { results: gifts } = await env.DB.prepare("SELECT g.sub_id = '*' AS every, n.nick, g.packs, g.tales, g.sent_at AS at FROM gifts g LEFT JOIN nicks n ON n.sub_id = g.sub_id ORDER BY g.id DESC LIMIT ?1").bind(8).all();
+  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM binders WHERE ver > ?1").bind(0).first();
+  return { now, sent, error: error || undefined, desk: { n, players: players.map(p => p.nick), gifts: gifts.map(g => ({ to: g.every ? "Everyone" : g.nick || "A reader", packs: g.packs, tales: g.tales, day: dayKey(Date.parse(g.at)) })) } };
+}
+const PATHS = ["me", "open", "swap", "start", "finish", "board", "nick", "guest", "admin"].map(p => "/api/" + p);
 
 async function handleApi(request, env, path) {
   if (request.method !== "POST") return reply({ error: "method" }, 405);
@@ -316,6 +351,7 @@ async function handleApi(request, env, path) {
   if (!who.known) return reply({ error: "who" }, 401);
   if (path === "/api/board") return reply({ now, board: await boardFor(env, weekOf(day), sub) });
   if (path === "/api/nick") return reply({ now, nick: await nickFor(env, sub, true), board: await boardFor(env, weekOf(day), sub) });
+  if (path === "/api/admin") return await isAdmin(env, sub) ? reply(await adminDesk(env, sub, body, now)) : reply({ error: "path" }, 404);
   const G = path === "/api/me" ? await guestRound(env, body.guest, now) : null;
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice
     const row = await env.DB.prepare("SELECT state, ver FROM binders WHERE sub_id = ?1").bind(sub).first();
@@ -330,6 +366,7 @@ async function handleApi(request, env, path) {
       if (R.score) await keepBest(env, sub, live.day, R.score);
       S.live = null; write = true;
     }
+    if ((!row || path === "/api/me") && await openGifts(env, S, sub, !row)) write = true;
     const roll = rollTo(S, day); write = write || roll.changed; S.subscriber = who.extra;
     if (G) { endRound(S, G.score); moved = G.score; await keepBest(env, sub, day, G.score); write = true; }
     if (S.due && weekOf(dayKey(now - LATE)) > S.due.k) { const b = await boardFor(env, S.due.k, sub); settleWeek(S, b.mine[0] ? { place: b.mine[0].place, of: b.of, score: b.mine[0].score } : null); write = true; }
@@ -339,15 +376,16 @@ async function handleApi(request, env, path) {
     if (path === "/api/swap" && !again) { result = RARITIES.includes(body.rarity) ? exchange(S, body.rarity, secureRandom) : null; write = write || !!result; }
     if ((path === "/api/open" || path === "/api/swap") && result && !again && rid) S.sent = { rid, result };
     if (path === "/api/start") { seed = newSeed(); S.live = { day, at: now, seed, first: !S.today.round.n }; write = true; }
-    if (path === "/api/me" && body.saw && S.last) { S.last.seen = true; write = true; }
+    if (path === "/api/me" && body.saw) { const news = body.saw === "gift" ? S.gave : S.last; if (news) { news.seen = true; write = true; } }
     if (write) {
       const s = JSON.stringify(S), at = new Date(now).toISOString();
       const w = row ? await env.DB.prepare("UPDATE binders SET state = ?2, ver = ver + 1, updated_at = ?3 WHERE sub_id = ?1 AND ver = ?4").bind(sub, s, at, row.ver).run()
         : await env.DB.prepare("INSERT INTO binders (sub_id, state, ver, created_at, updated_at) VALUES (?1, ?2, 1, ?3, ?3) ON CONFLICT(sub_id) DO NOTHING").bind(sub, s, at).run();
       if (!w.meta.changes) continue;
     }
-    const { sent, live: open, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed };
+    const { sent, live: open, gift, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed };
     if (path === "/api/me" || path === "/api/finish" || path === "/api/start") { out.nick = await nickFor(env, sub); out.board = await boardFor(env, weekOf(day), sub); }
+    if (path === "/api/me") out.admin = await isAdmin(env, sub);
     return reply(out);
   }
   return reply({ error: "busy" }, 503);

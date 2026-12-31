@@ -2,6 +2,7 @@
 import fs from "fs"; const dir = new URL("../src/", import.meta.url);
 const src = ["config.js", "engine.js"].map(f => fs.readFileSync(new URL(f, dir), "utf8")).join("\n");
 const G = new Function(src + "; return {freshState,rollTo,addDays,openPack,sparesOf,missingOf,canExchange,exchange,ownedCount,RARITIES,CONFIG};")();
+if (process.argv[2]) [G.CONFIG.EXCHANGE.base, G.CONFIG.EXCHANGE.uncommon, G.CONFIG.EXCHANGE.rare, G.CONFIG.EXCHANGE.legendary] = process.argv[2].split(",").map(Number); // try other swap costs: node test/simulate.mjs 10,6,4,2
 const N = 400;
 for (const packs of [1, 2, 3]) {
   const done = []; let have90 = 0, tales = 0;
@@ -10,7 +11,7 @@ for (const packs of [1, 2, 3]) {
     for (let d = 1; d <= 90; d++) {
       G.rollTo(S, day);
       if (packs > 1) S.today.round.n = 1;
-      for (const k of ["daily", "subscriber", "hoop"]) G.openPack(S, k);
+      for (const k of ["daily", "subscriber", "hoop"]) G.openPack(S, k); if (packs > 1) for (const k of ["held", "rarePack"]) while (G.openPack(S, k));
       for (const r of G.RARITIES) while (G.exchange(S, r));
       if (G.ownedCount(S.cur) === 120) at = Math.min(at, d); day = G.addDays(day, 1);
     }

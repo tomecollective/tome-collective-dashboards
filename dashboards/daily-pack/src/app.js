@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id), KEY = "tome-town-v1", calm = matchM
 const wait = ms => new Promise(r => setTimeout(r, calm.matches ? Math.min(ms, 60) : ms));
 const list = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a.at(-1);
 const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
-let canSave = true, S; const useName = () => { CONFIG.GAME_NAME = CONFIG.NAME_IDEAS[(S.nameIdea || 0) % CONFIG.NAME_IDEAS.length]; };
+let canSave = true, S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch { canSave = false; }
 /* Accounts: the Play button on Tome adds ?sid=<subscription id>. It is remembered on this device and taken out of the address. */
 let sid = "", skew = 0, link = ""; // link: "" this device only, "wait" loading, "on" saved to the account, "off" can't reach it
@@ -17,6 +17,7 @@ if (CONFIG.ACCOUNTS) {
 }
 const nowMs = () => Date.now() + skew + (S?.offset || 0) * 864e5, today = () => dayKey(nowMs());
 if (!S || S.v !== 1) S = freshState(dayKey(Date.now())); mend(S);
+let admin = !CONFIG.ACCOUNTS; // may gift packs. On the live site the server decides, and checks again on every gift.
 let sound = true; try { sound = localStorage.getItem("tome_pack_sound") !== "0"; } catch {} // a choice for each device
 const save = () => { if (link) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { canSave = false; } };
 const say = t => { $("say").textContent = t; };
@@ -30,7 +31,7 @@ const cityOf = id => id === "tome" ? SECRET.city : rarityOf(id) === "story" ? st
 const cardHTML = (id, foil) => `<span class="cwrap${foil ? " foil" : id === "tome" ? "" : { rare: " holo", legendary: " lux", story: " story" }[rarityOf(id)] || ""}">${cardSVG(id, foil)}</span>`;
 /* A foil sits on top, with the regular card tucked behind it once you have both. */
 const stackHTML = (id, h) => h.f && plainOf(h) ? `<span class="stack"><span class="back">${cardHTML(id)}</span><span class="front">${cardHTML(id, 1)}</span></span>` : cardHTML(id, h.f);
-const copies = h => h.f ? plural(h.f, "foil") + (plainOf(h) ? ` and ${plainOf(h)} regular` : ", no regular yet") : h.n > 1 ? `${h.n} regular` : "one regular";
+const copies = (id, h) => !canFoil(id) ? (h.n > 1 ? h.n : "one") : h.f ? plural(h.f, "foil") + (plainOf(h) ? ` and ${plainOf(h)} regular` : ", no regular yet") : h.n > 1 ? `${h.n} regular` : "one regular";
 const barHTML = (n, of) => `<div class="bar"><i style="width:${Math.min(100, n / of * 100)}%"></i></div>`;
 
 /* ---------- The account's binder ---------- */
@@ -44,7 +45,7 @@ async function ask(path, body = {}) { // one request at a time, in order
 function take(b) { // the server's copy is the real one; catches still on their way are put back on top
   if (b.error === "who") { leave(); toast("Open the game from Tome again to get your binder."); return false; }
   if (b.error) { link = link === "wait" || link === "off" ? "off" : link; return false; }
-  if (b.state) S = b.state; skew = b.now - Date.now(); link = "on"; useName(); if (b.board) board = b.board; if (b.nick) nick = b.nick;
+  if (b.state) S = b.state; skew = b.now - Date.now(); link = "on"; if (b.board) board = b.board; if (b.nick) nick = b.nick; if (typeof b.admin === "boolean") admin = b.admin;
   if (b.newSeason) toast(`Season ${seasonInfo(S.cur.season).no} has started. Your last binder is on the shelf.`);
   return true;
 }
@@ -56,7 +57,7 @@ async function load() { // on opening the page, on coming back to it, and at mid
 }
 const GUEST = "tome_guest_round"; // a guest's best round today, kept so it can count when they log in for the first time
 const LOGIN = (h, p) => `<section class="panel login"><h2>${h}</h2><p class="note">${p}</p><div class="row"><a class="btn small" href="${CONFIG.LOGIN_URL}">Log in</a><a class="btn small plain" href="${CONFIG.JOIN_URL}">Subscribe free</a></div></section>`;
-function leave() { sid = ""; link = ""; skew = 0; board = null; pend(null); try { localStorage.removeItem("tome_sid"); S = JSON.parse(localStorage.getItem(KEY)); } catch { S = null; } if (!S || S.v !== 1) S = freshState(dayKey(Date.now())); mend(S); S.sound = sound; useName(); sync(); save(); route(); loadBoard(); }
+function leave() { admin = false; desk = null; sid = ""; link = ""; skew = 0; board = null; pend(null); try { localStorage.removeItem("tome_sid"); S = JSON.parse(localStorage.getItem(KEY)); } catch { S = null; } if (!S || S.v !== 1) S = freshState(dayKey(Date.now())); mend(S); S.sound = sound; sync(); save(); route(); loadBoard(); }
 async function fromServer(path, body) { // opening a pack or an exchange: the server draws the cards
   document.body.classList.add("busy"); const rid = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12); let b = { error: "busy" };
   for (let i = 0; i < 3 && b.error === "busy"; i++) { if (i) await new Promise(r => setTimeout(r, 700 * i)); b = await ask(path, { ...body, rid }); } document.body.classList.remove("busy");
@@ -65,8 +66,8 @@ async function fromServer(path, body) { // opening a pack or an exchange: the se
 }
 
 /* ---------- Packs screen ---------- */
-const SLOT = { daily: "One free pack every day", subscriber: "An extra pack for paid subscribers", hoop: "For playing " + CONFIG.GAME + " today", held: "From last week's leaderboard" };
-const NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " pack"])), daily: "Daily pack", subscriber: "Subscriber pack", hoop: CONFIG.GAME + " pack", held: "Bonus pack" };
+const SLOT = { daily: "One free pack every day", subscriber: "An extra pack for paid members", hoop: "For playing " + CONFIG.GAME + " today", held: "Five extra cards", rarePack: "One rare card", tale: "One special matchup card" };
+const NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " pack"])), daily: "Daily pack", subscriber: "Premium pack", hoop: CONFIG.GAME + " pack", held: "Bonus pack", rarePack: "Rare pack", tale: "Storybook pack" };
 function untilNext() { const m = Math.ceil(msToNextDay(nowMs()) / 6e4); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + m % 60 + "m"; }
 function drawTop() {
   const s = seasonInfo(S.cur.season); $("sno").textContent = s.no; $("sname").textContent = s.name;
@@ -81,41 +82,61 @@ function drawPacks() {
   $("gname").textContent = CONFIG.GAME_NAME; $("gname").style.setProperty("--n", Math.max(...CONFIG.GAME_NAME.split(" ").map(w => w.length), 5));
   $("bigpack").innerHTML = packSVG(first || "daily"); $("bigpack").style.opacity = first || guest() ? 1 : .55;
   $("bigpack").setAttribute("aria-label", first ? "Open your " + NAME[first].toLowerCase() : "No packs left today"); $("bigpack").disabled = !first;
-  $("marks").closest(".panel").hidden = guest(); $("slots").innerHTML = guest() ? LOGIN("Log in to open packs", "Any Tome subscription works, free or paid. You get a pack a day and a binder that follows you to every phone and computer.") + `<div class="pslot">${packSVG("hoop")}<div><b>${CONFIG.GAME}</b><span>Play as many rounds as you like</span></div><button class="btn small plain" type="button" data-go="play">Play</button></div>` : PACKS.filter(k => (k !== "subscriber" || CONFIG.SUBSCRIBER_EXTRA_PACK) && (k !== "held" || S.held)).map(k => {
+  $("marks").closest(".panel").hidden = guest(); $("slots").innerHTML = guest() ? LOGIN("Log in to open packs", "Any Tome subscription works, free or paid. You get a pack a day and a binder that follows you to every phone and computer.") + `<div class="pslot">${packSVG("hoop")}<div><b>${CONFIG.GAME}</b><span>Play as many rounds as you like</span></div><button class="btn small plain" type="button" data-go="play">Play</button></div>` : PACKS.filter(k => (k !== "subscriber" || CONFIG.SUBSCRIBER_EXTRA_PACK) && (k !== "held" || S.held) && (k !== "tale" || S.tale) && (k !== "rarePack" || S.rarePack)).map(k => {
     const done = S.today.opened[k], can = packReady(S, k);
-    const note = done ? "Next one in " + untilNext() : k === "hoop" && !can ? "Play a round, whatever you score" : k === "held" && S.held > 1 ? `${S.held} waiting for you` : SLOT[k];
+    const note = done ? "Next one in " + untilNext() : k === "hoop" && !can ? "Play a round, whatever you score" : ["held", "rarePack", "tale"].includes(k) && S[k] > 1 ? `${S[k]} waiting for you` : SLOT[k];
     const btn = can ? `<button class="btn small" type="button" data-open="${k}">Open</button>` : done ? `<span class="pill" style="border-width:2.500px">Opened</span>` : k === "hoop" ? `<button class="btn small plain" type="button" data-go="play">Play</button>` : `<span class="pill" style="border-width:2.500px">Locked</span>`;
     return `<div class="pslot${done ? " done" : ""}">${packSVG(k)}<div><b>${NAME[k]}</b><span>${note}</span></div>${btn}</div>`; }).join("");
-  const K = CONFIG.STREAK, n = liveStreak(S), nf = K.foilRepeats && n >= K.foil ? K.foil * (Math.floor(n / K.foil) + 1) : K.foil, foilDone = !K.foilRepeats && n >= K.foil;
-  $("marks").innerHTML = [[`${n >= K.foil && K.foilRepeats ? "Next foil" : "One card turns foil"}`, foilDone ? 1 : n - (nf - K.foil), foilDone ? 1 : K.foil, foilDone ? "Done" : `Day ${nf}`], ["Secret card", S.cur.secret ? 1 : n, S.cur.secret ? 1 : K.secret, S.cur.secret ? "In your binder" : `Day ${K.secret}`], ["Gold card backs", S.goldBack ? 1 : n, S.goldBack ? 1 : K.goldBack, S.goldBack ? "Yours to keep" : `Day ${K.goldBack}`]]
-    .map(([t, a, b, e]) => `<li><b>${t}</b><em>${e}</em>${barHTML(Math.max(0, a), b)}</li>`).join("") + `<li><span class="note" style="grid-column:1/-1">${S.today.opened.daily ? "Today is counted. " : "Open your daily pack to count today. "}Your longest streak is ${plural(S.streak.best, "day")}.</span></li>`;
+  drawGift();
+  const K = CONFIG.STREAK, n = liveStreak(S), next = (v, k) => (Math.floor(v / k) + 1) * k;
+  $("marks").innerHTML = [["Free bonus pack", n % K.pack, K.pack, `Day ${next(n, K.pack)} in a row`], ["New foil", S.days % K.foil, K.foil, `Day ${next(S.days, K.foil)} in all`], ["Rare pack", n % K.rare, K.rare, `Day ${next(n, K.rare)} in a row`]]
+    .map(([t, a, b, e]) => `<li><b>${t}</b><em>${e}</em>${barHTML(a, b)}</li>`).join("") + `<li><span class="note" style="grid-column:1/-1">${S.today.opened.daily ? "Today is counted. " : "Open your daily pack to count today. "}A missed day starts the first and last ones over, but the foil keeps counting every day you play. You've played ${plural(S.days, "day")}, and your longest streak is ${plural(S.streak.best, "day")}.</span></li>`;
   $("rates").innerHTML = Object.keys(CONFIG.RATES).map(r => `<div class="rate"><span>${RARITY[r].label}</span><div class="bar"><i style="width:${CONFIG.RATES[r]}%;background:${RARITY[r].color}"></i></div><span>${CONFIG.RATES[r]}%</span></div>`).join("");
-  $("ratenote").textContent = `Every card in every pack uses the same rates, and each of the ${CAST.length} cities is equally likely. About 1 in ${Math.round(100 / CONFIG.FOIL)} city cards comes out foil. Storybook cards are ${storiesOf(S.cur.season).length} special matchups that mark real games.`;
+  $("ratenote").textContent = `Every five-card pack uses these rates, and each of the ${CAST.length} cities is equally likely. About 1 in ${Math.round(100 / CONFIG.FOIL)} ${CONFIG.FOIL_IN.join(" and ")} cards comes out as a shiny foil. Rares, legendaries and Storybook cards come one way, with a shine of their own. Storybook cards are ${storiesOf(S.cur.season).length} special matchups that mark real games.`;
   const end = new Date(seasonEnd(S.cur.season) + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }), left = daysBetween(S.today.d, seasonEnd(S.cur.season)) + 1;
   $("howseason").textContent = `Season ${seasonInfo(S.cur.season).no} runs through ${end}, so there are ${plural(left, "day")} left including today. Then a new season starts with an empty binder, and this one stays on your shelf.`;
-  const E = CONFIG.EXCHANGE; $("howswap").textContent = `Got doubles? Turn ${list(RARITIES.map(r => E[r] + " " + RARITY[r].label.toLowerCase()))} into a one-card pack of the same rarity. A new day starts at midnight Central.`;
+  const E = CONFIG.EXCHANGE; $("howswap").textContent = `Got doubles? Turn ${list(RARITIES.map(r => E[r] + " " + RARITY[r].label.toLowerCase()))} into a one-card pack of the same rarity, with a ${CONFIG.SWAP_UP}% chance of one rarity up. A new day starts at midnight Central.`;
   $("howsave").textContent = link ? "Your binder is saved to your Tome subscription, so it's the same on every phone and computer you log in on. " : CONFIG.ACCOUNTS ? "Log in with any Tome subscription, free or paid, and your binder is the same on every phone and computer." : canSave ? "Your binder is saved in this browser on this device. It won't follow you to another phone or computer yet." : "This browser is blocking saved data, so your binder will be lost when you close the page.";
   if (link) $("howsave").insertAdjacentHTML("beforeend", '<button class="textbtn" type="button" id="leave">Not you? Use this device only</button>');
-  if ($("tools")) { $("tools").hidden = !CONFIG.SHOW_TEST_TOOLS; $("tnow").textContent = `The game thinks today is ${S.today.d}.`; document.querySelector("[data-t=sub]").textContent = "Subscriber pack: " + (S.subscriber ? "on" : "off"); document.querySelector("[data-t=reset]").textContent = "Reset everything"; document.querySelector("[data-t=name]").textContent = "Name: " + CONFIG.GAME_NAME; }
+  if ($("tools")) { $("tools").hidden = !CONFIG.SHOW_TEST_TOOLS; $("tnow").textContent = `The game thinks today is ${S.today.d}.`; document.querySelector("[data-t=sub]").textContent = "Premium pack: " + (S.subscriber ? "on" : "off"); document.querySelector("[data-t=reset]").textContent = "Reset everything"; }
 }
+
+/* ---------- Gifting packs: only an admin sees this ---------- */
+let desk = null, sure = "", giftTo = 0;
+const giftText = g => [g.packs && plural(g.packs, "bonus pack"), g.tales && plural(g.tales, "Storybook pack")].filter(Boolean).join(" and ");
+function drawGift() { const show = admin && (link === "on" || !CONFIG.ACCOUNTS); $("gift").hidden = !show; if (!show) return;
+  if (!$("gpacks").options.length) for (const [k, id, d] of [["packs", "gpacks", 1], ["tales", "gtales", 0]]) $(id).innerHTML = Array.from({ length: GIFT[k] + 1 }, (_, i) => `<option${i === d ? " selected" : ""}>${i}</option>`).join("");
+  $("gnote").textContent = "Only you can see this box. " + (link ? desk ? `${plural(desk.n, "reader")} ${desk.n === 1 ? "has" : "have"} a binder.` : "" : "In this preview every gift comes to you, so you can see how it looks to a reader.");
+  if (link && !desk) { desk = { n: 0, players: [], gifts: [] }; ask("admin").then(b => { if (b.desk) { desk = b.desk; drawGift(); } else desk = null; }); }
+  if (desk) { $("gnames").innerHTML = desk.players.map(p => `<option value="${esc(p)}">`).join(""); $("glog").innerHTML = desk.gifts.map(g => `<li><b>${esc(g.to)}</b><span>${giftText(g)}, ${g.day.slice(5).replace("-", "/")}</span></li>`).join(""); } }
+const unsure = () => { sure = ""; $("gsend").textContent = "Send gift"; };
+$("gform").addEventListener("input", () => { unsure(); $("gsaid").textContent = ""; $("gwhol").hidden = $("gto").value === "*"; });
+$("gform").addEventListener("submit", async e => { e.preventDefault(); if (giftTo) return; const all = $("gto").value === "*", g = { to: all ? "*" : $("gwho").value.trim(), packs: +$("gpacks").value, tales: +$("gtales").value }, told = t => { $("gsaid").textContent = t; };
+  if (!g.packs && !g.tales) return told("Choose at least one pack."); if (!g.to) return told("Type the player's leaderboard name first.");
+  if (!sure) { sure = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12); $("gsend").textContent = `Yes, send ${giftText(g)}`; return told(`This goes to ${all ? "everyone with a binder" : g.to} and can't be taken back.`); }
+  if (!link) { giveGift(S, g.packs, g.tales); save(); unsure(); told("Sent."); draw(); return giftNews(); }
+  giftTo = 1; const b = await ask("admin", { gift: { ...g, rid: sure } }); giftTo = 0; if (b.desk) desk = b.desk;
+  if (b.sent) { unsure(); told(`Sent ${giftText(b.sent)} to ${b.sent.to}. They'll see it the next time they open the game.`); drawGift(); load(); } else told(b.desk ? "Nobody with a binder has that name or ID." : "That may not have gone through. Press send again and it will only count once."); });
+function giftNews() { const g = S.gave; if (!g || g.seen || $("over").firstChild || G.on || (link && link !== "on")) return; g.seen = true; save(); if (link) ask("me", { saw: "gift" });
+  modal(`<div class="mcard"><div class="giftart">${g.packs ? packSVG("held") : ""}${g.tales ? packSVG("tale") : ""}</div><div class="panel"><h2>A gift from Tome</h2><p>${giftText(g)[0].toUpperCase() + giftText(g).slice(1)} ${g.packs + g.tales > 1 ? "are" : "is"} waiting for you.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Thanks</button></div></div></div>`); burst($("over").firstChild, "legendary"); }
 
 /* ---------- Binder ---------- */
 let shelfAt = -1;
 function drawBinder() {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], info = seasonInfo(B.season), own = ownedCount(B), all = CARD_IDS.length, tales = storiesOf(B.season), told = tales.filter(id => B.cards[id]).length;
   $("v-binder").innerHTML = `<div class="bhead"><h1>${shelfAt < 0 ? "Your binder" : "Season " + info.no + " binder"}</h1>${shelfAt < 0 ? "" : `<div><button class="btn small plain" type="button" data-shelf="-1">Back to this season</button></div>`}
-    <div style="font-weight:600">${own === all ? `All ${all} cards. Your ${info.name} binder is full!` : `${own} of ${all} cards, ${info.name}`}</div>${barHTML(own, all)}<div class="foilbar"><span>${foilCount(B)} of ${all} foils</span>${barHTML(foilCount(B), all)}</div></div>${guest() ? LOGIN("Log in to start your binder", "Your cards are saved to your Tome subscription, free or paid.") : ""}
+    <div style="font-weight:600">${own === all ? `All ${all} cards. Your ${info.name} binder is full!` : `${own} of ${all} cards, ${info.name}`}</div>${barHTML(own, all)}<div class="foilbar"><span>${foilCount(B)} of ${FOIL_IDS.length} foils</span>${barHTML(foilCount(B), FOIL_IDS.length)}</div></div>${guest() ? LOGIN("Log in to start your binder", "Your cards are saved to your Tome subscription, free or paid.") : ""}
   <section class="book"><div class="sheets">${[CAST.slice(0, CAST.length / 2), CAST.slice(CAST.length / 2)].map(half => `<div class="pockets">${half.flatMap(({ id: c }) => RARITIES.map(r => { const id = c + "-" + r, h = B.cards[id];
-    return h ? `<button class="pocket" type="button" data-card="${id}" aria-label="${esc(`${cityOf(id)}, ${RARITY[r].label}. You have ${copies(h)}.`)}">${stackHTML(id, h)}${h.n > 1 ? `<span class="x">x${h.n}</span>` : ""}</button>`
+    return h ? `<button class="pocket" type="button" data-card="${id}" aria-label="${esc(`${cityOf(id)}, ${RARITY[r].label}. You have ${copies(id, h)}.`)}">${stackHTML(id, h)}${h.n > 1 ? `<span class="x">x${h.n}</span>` : ""}</button>`
       : `<div class="pocket empty"><svg viewBox="0 0 200 200" aria-hidden="true">${DRAW[c]({ a: "#000000", b: "#000000", c: "#000000", d: "#000000" })}</svg><span>${esc(cityOf(id))}<br>${RARITY[r].label}</span></div>`; })).join("")}</div>`).join('<div class="rings" aria-hidden="true"></div>')}</div></section>
   ${tales.length ? `<section class="book tales"><div class="thead"><h2>Storybook cards</h2><span>${told} of ${tales.length}</span></div><p>Full-art matchups that mark real games. They turn up in about 1 card in ${Math.round(100 / CONFIG.RATES.story)}, and your binder is full without them.</p><div class="tpockets">${tales.map(id => { const h = B.cards[id], t = storyById[id.split("-")[0]];
     return h ? `<button class="pocket" type="button" data-card="${id}" aria-label="${esc(t.title)}, Storybook card">${cardHTML(id)}${h.n > 1 ? `<span class="x">x${h.n}</span>` : ""}</button>` : `<div class="pocket empty"><b class="chunk">?</b><span>${esc(t.title)}</span></div>`; }).join("")}</div></section>` : ""}
-  <section class="panel" style="margin-bottom:24px"><div class="secretrow">${B.secret ? `<button class="pocket" type="button" data-card="tome">${cardHTML("tome")}</button>` : `<div class="pocket empty" style="background:var(--green)"><span class="chunk" style="font-size:44px">?</span></div>`}<div><h2>Secret card</h2><p class="note">${B.secret ? `Found by opening your daily pack ${CONFIG.STREAK.secret} days in a row.` : `Open your daily pack ${CONFIG.STREAK.secret} days in a row to find out what this is.`}</p></div></div></section>
+  <section class="panel" style="margin-bottom:24px"><div class="secretrow">${B.secret ? `<button class="pocket" type="button" data-card="tome">${cardHTML("tome")}</button>` : `<div class="pocket empty" style="background:var(--green)"><span class="chunk" style="font-size:44px">?</span></div>`}<div><h2>Secret card</h2><p class="note">${B.secret ? `Found by filling a whole binder.` : `Fill all ${CARD_IDS.length} pockets to find out what this is.`}</p></div></div></section>
   ${shelfAt < 0 ? `<h2 style="font-size:26px;margin:0 0 12px">Past seasons</h2><div class="old">${S.shelf.map((b, i) => { const q = seasonInfo(b.season); return `<button class="panel oldb" type="button" data-shelf="${i}"><span class="spine" style="--sc:${["#4C9BE8", "#FF9CC2", "#FFB515", "#E8622C"][q.mood]}"></span><span><b class="chunk" style="font-size:19px">Season ${q.no}</b><br>${q.name}, ${ownedCount(b)} of ${all} cards</span></button>`; }).join("") || `<p style="font-weight:600">When this season ends, your binder moves here.</p>`}</div>` : ""}`;
 }
 function showCard(id) {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], h = id === "tome" ? { n: 1 } : B.cards[id];
-  modal(`<div class="mcard big"><div class="mhold">${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p>${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${id === "tome" ? "Secret card" : RARITY[rarityOf(id)].label}. ${id === "tome" || rarityOf(id) === "story" ? (h.n > 1 ? `You have ${h.n}.` : "You have one.") : `You have ${copies(h)}${plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
+  modal(`<div class="mcard big"><div class="mhold">${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p>${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${id === "tome" ? "Secret card" : RARITY[rarityOf(id)].label}. ${id === "tome" ? "You have one." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
   const w = document.querySelector(".mcard .front .cwrap") || document.querySelector(".mcard .cwrap"); if (!calm.matches) w.onpointermove = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; w.style.transform = `perspective(900px) rotateY(${(x - .5) * 22}deg) rotateX(${(.5 - y) * 18}deg)`; w.style.setProperty("--fx", x * 100 + "%"); w.style.setProperty("--fy", y * 100 + "%"); };
   w.onpointerleave = () => w.style.transform = "";
 }
@@ -123,7 +144,7 @@ function showCard(id) {
 /* ---------- Overlays ---------- */
 let lastFocus, escDo = null;
 function openOver(cls, html) { $("toast").style.opacity = 0; lastFocus = document.activeElement; const id = lastFocus?.dataset?.card; $("over").innerHTML = `<div class="over ${cls}" role="dialog" aria-modal="true">${html}</div>`; document.body.style.overflow = "hidden"; document.querySelector("main").inert = $("nav").inert = true; lastFocus = id ? `[data-card="${id}"]` : null; return $("over").firstChild; }
-function closeOver() { $("over").innerHTML = ""; document.body.style.overflow = ""; document.querySelector("main").inert = $("nav").inert = false; escDo = null; draw(); (lastFocus && document.querySelector(lastFocus))?.focus({ preventScroll: true }); }
+function closeOver() { const news = $("over").querySelector("[data-news]"); $("over").innerHTML = ""; document.body.style.overflow = ""; document.querySelector("main").inert = $("nav").inert = false; escDo = null; draw(); (lastFocus && document.querySelector(lastFocus))?.focus({ preventScroll: true }); if (news) giftNews(); }
 function modal(html) { const o = openOver("modal", html); escDo = closeOver; o.onclick = e => { if (e.target === o || e.target.closest("[data-close]")) closeOver(); }; o.querySelector("button")?.focus({ preventScroll: true }); return o; }
 addEventListener("keydown", e => { if (e.key === "Escape") escDo?.(); });
 
@@ -137,7 +158,7 @@ async function getCards(path, body, local) { if (drawing || guest()) return null
 async function runPack(kind) { const res = await getCards("open", { kind }, () => openPack(S, kind)); if (res) showPack(res); }
 async function runExchange(r, again) { const res = await getCards("swap", { rarity: r }, () => exchange(S, r)); if (res) showPack(res, again); }
 function showPack(res, again) { // again: straight to the card, no wrapper to tear
-  const kind = res.kind, one = res.single, need = one && CONFIG.EXCHANGE[kind];
+  const kind = res.kind, one = res.single, need = res.swap && CONFIG.EXCHANGE[kind];
   const back = cardBack(S.goldBack), o = openOver("", `<div class="dim"></div><div class="glow"></div><div class="stage"><h2 id="ohead">Tear it open</h2><div class="mid" id="omid"><button class="tear" type="button" id="tear" aria-label="Tear open the ${NAME[kind].toLowerCase()}"><span class="t2 packsvg">${packSVG(kind)}</span><span class="t1 packsvg">${packSVG(kind)}</span><span class="cut"></span></button></div>
     <div style="display:grid;gap:12px;justify-items:center"><div class="count" id="ocount"${one ? " hidden" : ""}>${res.cards.map(() => "<i></i>").join("")}</div><div class="row c"><button class="btn" type="button" id="onext">Tear it open</button><button class="btn plain small" type="button" id="oskip" hidden style="align-self:center">Show all</button></div></div></div>`);
   const next = $("onext"), head = $("ohead"), mid = $("omid"), tear = $("tear"); let i = -1, step = "tear", busy = false; next.focus({ preventScroll: true });
@@ -146,7 +167,7 @@ function showPack(res, again) { // again: straight to the card, no wrapper to te
   tear.onpointermove = e => { if (x0 === null || step !== "tear") return; const w = tear.offsetWidth; moved = Math.abs(e.clientX - x0); cut.style.width = Math.min(100, moved / w * 140) + "%"; if (moved > w * .6) go(); };
   tear.onpointerup = tear.onpointercancel = () => { x0 = null; if (step === "tear") cut.style.width = 0; };
   tear.onclick = () => { if (step === "tear") go(); };
-  next.onclick = () => go(); $("oskip").onclick = () => { if (busy) return; if (one) { closeOver(); canExchange(S, kind) ? runExchange(kind, true) : 0; } else summary(); };
+  next.onclick = () => go(); $("oskip").onclick = () => { if (busy) return; if (one) { closeOver(); res.swap && canExchange(S, kind) ? runExchange(kind, true) : 0; } else summary(); };
   escDo = () => { if (one || step === "sum" || step === "reward") { if (!busy) finish(); } else if (!busy) summary(); };
   async function go() {
     if (busy) return; busy = true;
@@ -161,28 +182,28 @@ function showPack(res, again) { // again: straight to the card, no wrapper to te
   async function flip() { const c = res.cards[i], r = rarityOf(c.id), f = mid.querySelector(".flip"), big = r === "legendary" || r === "story";
     if (big || r === "rare") { o.dataset.r = r; if (big) head.textContent = "Wait a second"; f.classList.add("tease"); await wait(big ? 760 : 380); f.classList.remove("tease"); }
     f.classList.add("on"); beep(TUNE[r]); await wait(big ? 420 : 200); o.dataset.r = r; o.dataset.shown = 1; burst(mid, r); if (big && !calm.matches) { o.classList.add("shake"); setTimeout(() => o.classList.remove("shake"), 500); }
-    head.textContent = one ? (c.isNew ? "New card!" : c.newFoil ? "New foil!" : "Another spare") : (c.foil ? "Foil " : "") + { base: "Base", uncommon: "Uncommon!", rare: "Rare!", legendary: "Legendary!", story: "Storybook card!" }[r]; say(`${RARITY[r].label}. ${cityOf(c.id)}. ${c.foil ? "Foil. " : ""}${c.isNew ? "New card" : c.newFoil ? "First foil of this card" : "Spare"}.`);
-    $("ocount").children[i].classList.add("on"); step = "next"; if (one) { $("oskip").hidden = !canExchange(S, kind); $("oskip").textContent = `Open another (${plural(need, "spare")})`; } next.textContent = one ? "Done" : i + 1 < res.cards.length ? "Next card" : "See all five"; await wait(150); }
+    head.textContent = res.up ? (r === "story" ? "A Storybook card!" : `Moved up! ${RARITY[r].label}`) : one ? (c.isNew ? "New card!" : c.newFoil ? "New foil!" : "Another spare") : (c.foil ? "Foil " : "") + { base: "Base", uncommon: "Uncommon!", rare: "Rare!", legendary: "Legendary!", story: "Storybook card!" }[r]; say(`${RARITY[r].label}. ${cityOf(c.id)}. ${c.foil ? "Foil. " : ""}${c.isNew ? "New card" : c.newFoil ? "First foil of this card" : "Spare"}.`);
+    $("ocount").children[i].classList.add("on"); step = "next"; if (one) { $("oskip").hidden = !res.swap || !canExchange(S, kind); $("oskip").textContent = `Open another (${plural(need, "spare")})`; } next.textContent = one ? "Done" : i + 1 < res.cards.length ? "Next card" : "See all five"; await wait(150); }
   function summary() { step = "sum"; o.dataset.r = ""; o.dataset.shown = 0; $("oskip").hidden = true; $("ocount").hidden = true; const n = res.cards.filter(c => c.isNew).length; const nf = res.cards.filter(c => c.newFoil && !c.isNew).length; head.textContent = n ? plural(n, "new card") + "!" : nf ? plural(nf, "new foil") + "!" : "All spares this time";
     mid.innerHTML = `<div class="sum">${res.cards.map(c => `<div>${cardHTML(c.id, c.foil)}${tagOf(c)}${c.foil ? '<span class="ftag">Foil</span>' : ""}</div>`).join("")}</div>`; next.textContent = res.rewards.length ? "One more thing" : "Add to binder"; next.focus({ preventScroll: true }); }
   if (again) { step = "flip"; deal(); }
   let ri = 0;
   function rewardOr() { const w = res.rewards[ri++]; if (!w) return finish(); step = "reward"; const more = ri < res.rewards.length;
-    head.textContent = plural(w.n, "day") + " in a row"; o.dataset.r = w.type === "foil" ? "rare" : "legendary"; o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
-    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `${esc(cityOf(w.id))} just turned foil.`] : w.type === "secret" ? [cardHTML("tome"), "You found the secret card."] : [`<span class="cwrap">${cardBack(true)}</span>`, "Your cards have gold backs from now on."];
+    head.textContent = plural(w.n, "day") + (w.type === "foil" || w.all ? " played" : " in a row"); o.dataset.r = w.type === "pack" ? "legendary" : "rare"; o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
+    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `A new foil for your binder: ${esc(cityOf(w.id))}.`] : [`<span class="cwrap">${packSVG(w.type === "pack" ? "held" : w.type)}</span>`, w.type === "pack" ? "A free bonus pack is waiting for you." : "A rare pack is waiting for you, with a rare you don't have yet."];
     mid.innerHTML = `<div class="reward big">${art}<p class="lead">${txt}</p></div>`; say(txt); next.textContent = more ? "Next" : "Add to binder"; }
   function finish() { const full = res.full; closeOver(); if (!one) scrollTo(0, 0); if (full) fullBinder(); else { const left = packsReady(S).length; toast(left ? plural(left, "pack") + " still to open" : `${ownedCount(S.cur)} of ${CARD_IDS.length} cards in your binder`); } }
 }
-function fullBinder() { modal(`<div class="mcard big">${cardHTML("tome")}<div class="panel"><h2>Your binder is full!</h2><p>All ${CARD_IDS.length} cards of ${seasonInfo(S.cur.season).name}. That's every city in every rarity.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`); burst($("over").firstChild, "legendary"); beep(TUNE.legendary); }
+function fullBinder() { modal(`<div class="mcard big">${cardHTML("tome")}<div class="panel"><h2>Your binder is full!</h2><p>All ${CARD_IDS.length} cards of ${seasonInfo(S.cur.season).name}. That's every city in every rarity. It earns you this secret card and gold card backs.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`); burst($("over").firstChild, "legendary"); beep(TUNE.legendary); }
 
 /* ---------- Turning spares into packs ---------- */
 const canSwapAny = () => RARITIES.filter(r => canExchange(S, r)).length;
 function drawSwap() {
   if (guest()) return $("v-swap").innerHTML = `<h1>Spares for packs</h1>` + LOGIN("Log in to swap spares", "Doubles turn into one-card packs once you have a binder.");
-  $("v-swap").innerHTML = `<h1>Spares for packs</h1><p class="lead" style="margin:8px 0 18px">Turn spares into a one-card pack of the same rarity. It could be a new card or another spare. You always keep one regular of each card, and foils are never used.</p><div class="cols">${RARITIES.map(r => { const n = sparesOf(S.cur, r), miss = missingOf(S.cur, r).length, C = CONFIG.EXCHANGE[r], show = Math.max(C, Math.min(20, Math.ceil(n / C) * C));
+  $("v-swap").innerHTML = `<h1>Spares for packs</h1><p class="lead" style="margin:8px 0 18px">Turn spares into a one-card pack of the same rarity, with a ${CONFIG.SWAP_UP}% chance of a card one rarity up. It could be a new card or another spare. You always keep one of each card, and foils are never used.</p><div class="cols">${RARITIES.map(r => { const n = sparesOf(S.cur, r), miss = missingOf(S.cur, r).length, C = CONFIG.EXCHANGE[r], show = Math.max(C, Math.min(20, Math.ceil(n / C) * C));
     return `<section class="panel sw" style="--rc:${RARITY[r].color}"><div class="swp">${packSVG(r)}</div><div class="swb"><div class="top2"><h2>${RARITY[r].label}</h2><span class="pill">${plural(n, "spare")}</span></div><div class="spares" aria-hidden="true">${Array.from({ length: show }, (_, i) => `<i class="${i < n ? "on" : ""}"></i>`).join("")}</div>
-      <p class="note">${miss ? `${plural(C, "spare")} for a pack. ${plural(miss, "card")} still missing.` : `All ${CAST.length} collected.`}</p>
-      <div><button class="btn small" type="button" data-swap="${r}"${canExchange(S, r) ? "" : " disabled"}>${miss ? "Open a pack" : "Complete"}</button></div></div></section>`; }).join("")}</div>`;
+      <p class="note">${miss ? `${plural(C, "spare")} for a pack. ${plural(miss, "card")} still missing.` : `All ${CAST.length} collected.`}${r === "legendary" ? storyLeft(S.cur).length ? ` ${CONFIG.SWAP_UP}% chance of a Storybook card.` : "" : canUp(S.cur, r) ? ` ${CONFIG.SWAP_UP}% chance of ${UP[r] === "uncommon" ? "an" : "a"} ${UP[r]}.` : ""}</p>
+      <div><button class="btn small" type="button" data-swap="${r}"${canExchange(S, r) ? "" : " disabled"}>${miss || canExchange(S, r) ? "Open a pack" : "Complete"}</button></div></div></section>`; }).join("")}</div>`;
 }
 
 /* Round music: a little tune of our own in A minor, played faster as the round speeds up. Each letter group is a bar of eighth notes. */
@@ -240,9 +261,11 @@ async function startPlay() {
     else if (link) { await sendRound(); if (waiting) return; const b = await ask("start"); if (!take(b)) { if (b.error !== "who") toast("Can't reach the leaderboard. Try again in a moment."); return draw(); } if (!b.seed) return draw(); seed = b.seed; }
     else sync();
   } finally { starting = false; }
-  Object.assign(G, { on: true, seed, R: newRound(seed), swish: [], M: newMoves(), want: .5, pops: [], keys: {}, turn: 0, shake: 0, paused: false, done: null, left: 0, t: performance.now() }); M.n = 0; M.at = 0; $("cmsg").hidden = true; $("court").classList.add("play"); $("court").scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" }); hud(); G.raf = requestAnimationFrame(tick);
+  Object.assign(G, { on: true, seed, R: newRound(seed), swish: [], M: newMoves(), want: .5, pops: [], keys: {}, turn: 0, shake: 0, paused: false, done: null, left: 0, slow: 16, cheer: 0, t: performance.now() }); M.n = 0; M.at = 0; $("cmsg").hidden = true; $("court").classList.add("play"); $("court").scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" }); hud(); G.raf = requestAnimationFrame(tick);
 }
-const shout = (a, b, tune) => { G.turn = .8; G.shout = [a, b]; beep(tune, "square", .06); say(a); };
+function roar(len, vol) { // the crowd: soft filtered noise that swells and fades
+  if (!sound || !ac || ac.state !== "running") return; try { const n = ac.sampleRate * len, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), t = ac.currentTime; for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const o = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); o.buffer = b; f.type = "bandpass"; f.frequency.value = 900; f.Q.value = .6; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + len * .3); g.gain.linearRampToValueAtTime(.0001, t + len); o.connect(f).connect(g).connect(ac.destination); o.start(t); } catch {} }
+const shout = (a, b, tune) => { roar(1.800, .025 + .012 * Math.min(6, quarterOf4(G.R) + overtimeNo(G.R))); G.turn = .8; G.shout = [a, b]; beep(tune, "square", .06); say(a); };
 function endPlay() { // the round is over, or the person left it
   if (!G.on) return; G.on = false; cancelAnimationFrame(G.raf); $("court").classList.remove("play"); const sum = G.done = roundSum(G.R), moves = packMoves(G.M, G.R.t);
   if (guest()) { let old = null; try { old = JSON.parse(localStorage.getItem(GUEST)); } catch {} if (sum.score && /^g\./.test(G.seed) && !(old && old.day === S.today.d && old.score >= sum.score)) try { localStorage.setItem(GUEST, JSON.stringify({ day: S.today.d, score: sum.score, seed: G.seed, moves })); } catch {} S.stats.best = Math.max(S.stats.best, sum.score); }
@@ -253,10 +276,10 @@ function endPlay() { // the round is over, or the person left it
 const PEND = "tome_round"; let waiting = null; const pend = r => { waiting = r; try { r ? localStorage.setItem(PEND, JSON.stringify({ ...r, sid })) : localStorage.removeItem(PEND); } catch {} };
 async function sendRound() { if (!waiting) { try { const p = JSON.parse(localStorage.getItem(PEND)); if (p && p.sid === sid) waiting = p; } catch {} } if (!waiting || !sid) return; const b = await ask("finish", { seed: waiting.seed, moves: waiting.moves }); if (b.error === "busy" || b.error === "slow") { toast("Your score is saved here and will be sent when you're back online."); return; } pend(null); if (b.error === "round") return toast("That round didn't come through, so it wasn't counted."); if (take(b) && !G.on && !$("over").firstChild) draw(); }
 function tick(t) {
-  if (!G.on) return; const R = G.R; G.left = Math.min(.1, G.left + (t - G.t) / 1000); G.t = t; if (G.paused) G.left = 0; else music(overtimeNo(R) ? BPM_OT(overtimeNo(R)) : BPM[paceNo(R)], overtimeNo(R));
+  if (!G.on) return; const R = G.R; G.slow = G.slow * .95 + Math.min(100, t - G.t) * .05; G.left = Math.min(.1, G.left + (t - G.t) / 1000); G.t = t; if (G.paused) G.left = 0; else music(overtimeNo(R) ? BPM_OT(overtimeNo(R)) : BPM[paceNo(R)], overtimeNo(R));
   while (G.left >= 1 / HOOP.tps && !R.over) { G.left -= 1 / HOOP.tps; if (G.keys.ArrowLeft) G.want -= .0245; if (G.keys.ArrowRight) G.want += .0245; G.want = Math.max(.04, Math.min(.96, G.want)); stepRound(R, noteMove(G.M, R.t, G.want));
-    for (const e of R.ev) { if (e.k === "time") shout("Overtime earned!", `+${HOOP.more} seconds`, TUNE.legendary); else if (e.k === "quarter") shout(e.n > 4 ? otName(e.n - 4) : ["", "", "2nd quarter", "3rd quarter", "4th quarter"][e.n], e.n > 4 ? ["Things get wobbly!", "Even faster!", "Don't panic!", "Hang on!", "How are you still here?"][Math.min(4, e.n - 5)] : "Faster!", [[784, 0, .1], [784, .13, .1], [1047, .26, .25]]); else if (e.k === "rush") shout("Final 10", "Hold on!", [[988, 0, .08], [988, .1, .08], [988, .2, .16]]); else if (e.bad) { G.shake = 1; G.pops.push({ x: e.x, t: e.k === "ice" ? "Frozen" : e.k === "brick" ? `Brick ${e.pts || 0}` : `Foul ${e.pts || 0}`, l: .9, bad: true }); beep(e.k === "ice" ? [[1200, 0, .08], [900, .07, .15]] : [[150, 0, .2]], "square", .07); } else if (e.k === "rim") { G.clank = 1; G.pops.push({ x: e.x, t: "Off the rim!", l: .7, small: true }); beep([[310, 0, .05], [233, .03, .09]], "square", .06); } else { G.swish.push({ k: e.k, d: e.x - R.x, t: 0 }); G.pops.push({ x: e.x, t: (e.back ? "Rebound +" : "+") + e.pts, l: .8, clean: e.back }); beep(e.k === "gold" ? TUNE.rare : [[440 + 40 * Math.min(10, R.streak), 0, .08]], "triangle", .07); } } }
-  const dt = 1 / 60; G.pops = G.pops.filter(p => (p.l -= dt) > 0); G.swish = G.swish.filter(p => (p.t += dt * 3.4) < 1); G.turn = Math.max(0, G.turn - dt / 1.3); G.shake = Math.max(0, G.shake - dt * 3); G.clank = Math.max(0, (G.clank || 0) - dt * 4); hud(); paint();
+    for (const e of R.ev) { if (e.k === "time") shout("Overtime earned!", `+${HOOP.more} seconds`, TUNE.legendary); else if (e.k === "quarter") shout(e.n > 4 ? otName(e.n - 4) : ["", "", "2nd quarter", "3rd quarter", "4th quarter"][e.n], e.n > 4 ? ["Things get wobbly!", "Even faster!", "Don't panic!", "Hang on!", "How are you still here?"][Math.min(4, e.n - 5)] : "Faster!", [[784, 0, .1], [784, .13, .1], [1047, .26, .25]]); else if (e.k === "rush") shout("Final 10", "Hold on!", [[988, 0, .08], [988, .1, .08], [988, .2, .16]]); else if (e.bad) { G.shake = 1; G.pops.push({ x: e.x, t: e.k === "ice" ? "Frozen" : e.k === "brick" ? `Brick ${e.pts || 0}` : `Foul ${e.pts || 0}`, l: .9, bad: true }); beep(e.k === "ice" ? [[1200, 0, .08], [900, .07, .15]] : [[150, 0, .2]], "square", .07); } else if (e.k === "rim") { G.clank = 1; G.pops.push({ x: e.x, t: "Off the rim!", l: .7, small: true }); beep([[310, 0, .05], [233, .03, .09]], "square", .06); } else { G.cheer = 1; G.swish.push({ k: e.k, d: e.x - R.x, t: 0 }); G.pops.push({ x: e.x, t: (e.back ? "Rebound +" : "+") + e.pts, l: .8, clean: e.back }); beep(e.k === "gold" ? TUNE.rare : [[440 + 40 * Math.min(10, R.streak), 0, .08]], "triangle", .07); } } }
+  const dt = 1 / 60; G.pops = G.pops.filter(p => (p.l -= dt) > 0); G.swish = G.swish.filter(p => (p.t += dt * 3.4) < 1); G.turn = Math.max(0, G.turn - dt / 1.3); G.shake = Math.max(0, G.shake - dt * 3); G.clank = Math.max(0, (G.clank || 0) - dt * 4); G.cheer = Math.max(0, (G.cheer || 0) - dt * 1.6); hud(); paint();
   if (R.over) { endPlay(); setTimeout(() => { if (view === "play" && !G.on && !$("over").firstChild) draw(); }, calm.matches ? 0 : 650); } else G.raf = requestAnimationFrame(tick);
 }
 
@@ -271,7 +294,7 @@ function sampleBoard(w) { const r = seeded("board" + w.k), A = ["Dusty", "Golden
 function settleHere() { if (link || !S.due) return; if (CONFIG.ACCOUNTS) S.due = null; else { const b = sampleBoard(S.due), m = b.mine[0]; settleWeek(S, m ? { place: m.place, of: b.of, score: m.score } : null); } save(); }
 const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 function drawBoard() {
-  const b = CONFIG.ACCOUNTS ? board : sampleBoard(S.week), end = addDays(S.week.k, 6), K = CONFIG.BOARD; let from = 1; const tiers = K.packs.map(p => { const t = `<li><b>${from === p.to ? nth(p.to) : `${nth(from)} to ${nth(p.to)}`}</b><span>${plural(p.n, "bonus pack")}</span></li>`; from = p.to + 1; return t; }).join("");
+  const b = CONFIG.ACCOUNTS ? board : sampleBoard(S.week), end = addDays(S.week.k, 6), K = CONFIG.BOARD; let from = 1; const top = K.firstStory ? [{ to: 1, n: K.packs[0].n, s: K.firstStory }, ...K.packs] : K.packs, tiers = top.map(p => { const t = `<li><b>${from === p.to ? nth(p.to) : `${nth(from)} to ${nth(p.to)}`}</b><span>${giftText({ packs: p.n, tales: p.s })}</span></li>`; from = p.to + 1; return t; }).join("");
   const row = p => `<li class="${p.me ? "me" : ""}${p.place <= 3 ? " p" + p.place : ""}"><i>${p.place}</i><span>${esc(p.me ? "You" : p.name)}</span><em>${dayName(p.day)}</em><b>${num(p.score)}</b></li>`;
   const mine = guest() ? "" : `<div class="week" aria-label="Your best score each day">${DAYS.map((n, i) => { const d = addDays(S.week.k, i), v = S.week.days[d]; return `<div class="${d === S.today.d ? "now" : ""}${v ? " on" : ""}"><span>${n}</span><b>${v ? num(v) : d < S.today.d ? "&ndash;" : ""}</b></div>`; }).join("")}</div>`;
   $("board").innerHTML = `<div class="bdtop"><h2>This week's top scores</h2><span class="pill">Ends ${dayName(end) === "Sun" ? "Sunday" : end}</span></div>${mine}<p class="note">Your best score of each day goes on the board, so you can be on it up to seven times a week. ${b?.sample ? "<b>These are sample players for the preview.</b>" : ""}</p>`
@@ -280,18 +303,39 @@ function drawBoard() {
   $("tiers").innerHTML = tiers + `<li><b>Everyone who plays</b><span>1 pack a day</span></li>`;
 }
 async function loadBoard() { if (!CONFIG.ACCOUNTS) return; let b; if (link) b = await ask("board"); else try { b = await (await fetch("/api/board", { method: "POST" })).json(); } catch {} if (b && b.board) { board = b.board; if (view === "play" && !G.on) drawBoard(); } }
-function weekNews() { const L = S.last; if (!L || L.seen || $("over").firstChild || G.on || (link && link !== "on")) return; L.seen = true; save(); if (link) ask("me", { saw: 1 }); if (!L.place) return;
-  modal(`<div class="mcard"><div class="panel"><h2>You finished ${nth(L.place)}</h2><p>Your best round last week, ${num(L.score)} points, was ${nth(L.place)} of ${plural(L.of, "score")} on the board. ${L.packs ? `${plural(L.packs, "bonus pack")} ${L.packs > 1 ? "are" : "is"} waiting for you.` : `The top ${CONFIG.BOARD.show} get bonus packs, and a new board has started.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>${L.packs ? "Nice" : "Close"}</button></div></div></div>`); if (L.packs) burst($("over").firstChild, "legendary"); }
+function weekNews() { const L = S.last; if (!L || L.seen || !L.place) giftNews(); if (!L || L.seen || $("over").firstChild || G.on || (link && link !== "on")) return; L.seen = true; save(); if (link) ask("me", { saw: 1 }); if (!L.place) return;
+  modal(`<div class="mcard"><div class="panel"><h2>You finished ${nth(L.place)}</h2><p><span data-news></span>Your best round last week, ${num(L.score)} points, was ${nth(L.place)} of ${plural(L.of, "score")} on the board. ${L.packs ? `${giftText({ packs: L.packs, tales: L.tale })[0].toUpperCase() + giftText({ packs: L.packs, tales: L.tale }).slice(1)} ${L.packs + (L.tale || 0) > 1 ? "are" : "is"} waiting for you.` : `The top ${CONFIG.BOARD.show} get bonus packs, and a new board has started.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>${L.packs ? "Nice" : "Close"}</button></div></div></div>`); if (L.packs) burst($("over").firstChild, "legendary"); }
 
-const TOWN = (() => { const r = seeded("court"); return Array.from({ length: 16 }, () => [.35 + r() * .45, r() < .35, 40 + r() * 26]); })();
+/* The arena. A few early fans in the first quarter, more in the second, a full house in the third, everyone on their feet in the fourth, and jumping in overtime. */
+const FILL = [.15, .5, 1, 1, 1, 1, 1], ROWS = 8, SKINS = ["#F6CFA8", "#E3AC7C", "#C68550", "#94592F", "#643A20"], SHIRTS = ["#FEFFEF", "#FFB515", "#14946D", "#5CC8FF", "#FF7E9D", "#9C8BFF", "#F2673A"], HAIRS = ["#2A1B16", "#4A2D1C", "#8A5A2C", "#D9A441", "#1B1B22", "#9B9B9B"];
 let scene = null;
-function drawScene(cx, C) {
-  const sky = cx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, C[0]); sky.addColorStop(1, C[1]); cx.fillStyle = sky; cx.fillRect(0, 0, W, H);
-  cx.save(); cx.globalAlpha = C[3] ? .1 : .28; cx.fillStyle = "#fff"; for (let x = -H; x < W + H; x += 150) { cx.beginPath(); cx.moveTo(x, H); cx.lineTo(x + H * .7, 0); cx.lineTo(x + H * .7 + 70, 0); cx.lineTo(x + 70, H); cx.fill(); } cx.restore();
-  let x = 0; cx.fillStyle = C[2]; for (let i = 0; x < W; i++) { const [h, pt, w] = TOWN[i % 16], y = H - 46 - h * H * .4; cx.beginPath(); cx.moveTo(x, H); cx.lineTo(x, y); pt && cx.lineTo(x + w / 2, y - 20); cx.lineTo(x + w, y); cx.lineTo(x + w, H); cx.fill(); x += w + 3; }
-  cx.fillStyle = "#E0A35E"; cx.fillRect(0, H - 46, W, 46); cx.strokeStyle = "#B87838"; cx.lineWidth = 3; cx.beginPath(); for (let i = -4; i < W / 60 + 4; i++) { cx.moveTo(i * 60 + 16, H - 46); cx.lineTo(i * 60, H); } cx.moveTo(0, H - 24); cx.lineTo(W, H - 24); cx.stroke(); cx.strokeStyle = INK; cx.lineWidth = 5; cx.beginPath(); cx.moveTo(0, H - 46); cx.lineTo(W, H - 46); cx.stroke();
+function fan(g, x, y, s, rnd, tone, up, wild) { // one fan, seen from the court: feet hidden behind the row in front
+  const pick = a => a[Math.floor(rnd() * a.length)], c = a => mix(pick(a), tone, .3), skin = c(SKINS), shirt = c(SHIRTS), hair = c(HAIRS), top = y - s * (up ? 1.12 : .72), hands = up && rnd() < wild, foam = hands && rnd() < .14, line = mix(tone, "#000000", .45); g.lineJoin = g.lineCap = "round";
+  if (hands) for (const d of [-1, 1]) { const hx = x + d * s * (.42 + rnd() * .1), hy = top - s * (.34 + rnd() * .22); for (const [w, k] of [[.23, line], [.14, skin]]) { g.strokeStyle = k; g.lineWidth = s * w; g.beginPath(); g.moveTo(x + d * s * .3, top + s * .5); g.lineTo(hx, hy); g.stroke(); }
+    if (foam && d > 0) { g.fillStyle = mix("#FFB515", tone, .15); g.strokeStyle = line; g.lineWidth = s * .06; g.beginPath(); g.roundRect(hx - s * .17, hy - s * .3, s * .34, s * .36, s * .1); g.roundRect(hx - s * .09, hy - s * .62, s * .17, s * .4, s * .08); g.fill(); g.stroke(); } }
+  g.strokeStyle = line; g.lineWidth = s * .07; g.fillStyle = shirt; g.beginPath(); g.roundRect(x - s * .37, top + s * .34, s * .74, s * (up ? 1.7 : .56), s * .24); g.fill(); g.stroke();
+  g.fillStyle = skin; g.beginPath(); g.arc(x, top + s * .08, s * .27, 0, 7); g.fill(); g.stroke(); g.fillStyle = hair; g.beginPath(); g.arc(x, top + s * .04, s * .28, Math.PI * (rnd() < .3 ? .9 : 1.02), Math.PI * (rnd() < .3 ? 2.1 : 1.98)); g.fill();
+  g.fillStyle = line; for (const d of [-1, 1]) { g.beginPath(); g.arc(x + d * s * .1, top + s * .1, s * .034, 0, 7); g.fill(); } if (up) { g.beginPath(); g.arc(x, top + s * .19, s * .075, 0, Math.PI); g.fill(); }
 }
-/* The sky and the arena lights: daylight in the first quarter, then blue, green, gold, orange, red and brighter red. [top of sky, bottom, skyline, light] */
+function makeScene(stage) {
+  const C = SKY[stage], k = cv.width / W, sheet = (w, h) => { const c = document.createElement("canvas"); c.width = Math.ceil(w * k); c.height = Math.ceil(h * k); const g = c.getContext("2d"); g.scale(k, k); return [c, g]; }, [back, g] = sheet(W, H), deck = H - 58, big = Math.max(25, Math.min(38, W / 12.500)), rows = [];
+  const wall = g.createLinearGradient(0, 0, 0, H); wall.addColorStop(0, C[0]); wall.addColorStop(1, C[1]); g.fillStyle = wall; g.fillRect(0, 0, W, H); g.globalAlpha = C[3] ? .1 : .28; g.fillStyle = "#fff"; for (let x = -H; x < W + H; x += 150) { g.beginPath(); g.moveTo(x, H); g.lineTo(x + H * .7, 0); g.lineTo(x + H * .7 + 70, 0); g.lineTo(x + 70, H); g.fill(); } g.globalAlpha = 1;
+  const rnd = seeded("crowd"), up = stage > 2, wild = [0, 0, 0, .3, .55, .75, .9][stage]; let y = deck - big * .1; const at = []; for (let j = 0; j < ROWS; j++) { const s = big * (1 - j * .06); at.unshift([y, s]); y -= s * .68; }
+  g.fillStyle = mix(C[2], C[1], .25); g.beginPath(); g.moveTo(0, at[0][0] - at[0][1] * .5); g.lineTo(W, at[0][0] - at[0][1] * .5); g.lineTo(W, H); g.lineTo(0, H); g.fill(); g.strokeStyle = mix(C[2], "#000000", .3); g.lineWidth = 4; g.beginPath(); g.moveTo(0, at[0][0] - at[0][1] * .5); g.lineTo(W, at[0][0] - at[0][1] * .5); g.stroke();
+  at.forEach(([y, s], j) => { const gap = s * .93, n = Math.ceil(W / gap) + 1, off = j % 2 ? gap / 2 : 0, high = s * 2.1, two = [sheet(W, high + s), sheet(W, high + s)];
+    g.fillStyle = mix(C[2], "#000000", .12 + .02 * j); g.fillRect(0, y - s * .1, W, s * .8); for (let i = 0; i < n; i++) { const x = i * gap - off + gap * .3; g.fillStyle = C[2]; g.beginPath(); g.roundRect(x - s * .36, y - s * .5, s * .72, s * .6, s * .14); g.fill(); g.strokeStyle = mix(C[2], "#000000", .3); g.lineWidth = 1.500; g.stroke();
+      const here = rnd() < FILL[stage], own = seeded("fan" + j + "." + i); if (here) fan(two[i % 2][1], x + (own() - .5) * s * .14, high, s, own, C[2], up, wild); }
+    rows.push({ y: y - high + s * .12, h: high + s, s, two: two.map(t => t[0]) }); });
+  const [front, f] = sheet(W, H); f.fillStyle = "#0D7959"; f.fillRect(0, H - 62, W, 17); f.fillStyle = "#FFB515"; for (let x = 14; x < W; x += 46) { f.beginPath(); f.arc(x, H - 54, 3.400, 0, 7); f.fill(); } f.fillStyle = "#E0A35E"; f.fillRect(0, H - 46, W, 46); f.strokeStyle = "#B87838"; f.lineWidth = 3; f.beginPath(); for (let i = -4; i < W / 60 + 4; i++) { f.moveTo(i * 60 + 16, H - 46); f.lineTo(i * 60, H); } f.moveTo(0, H - 24); f.lineTo(W, H - 24); f.stroke(); f.strokeStyle = INK; f.lineWidth = 4; f.beginPath(); f.moveTo(0, H - 62); f.lineTo(W, H - 62); f.moveTo(0, H - 46); f.lineTo(W, H - 46); f.stroke();
+  const [still, q] = sheet(W, H); q.drawImage(back, 0, 0, W, H); for (const r of rows) for (const c of r.two) q.drawImage(c, 0, r.y, W, r.h); // the whole crowd in one picture, for when nobody is moving
+  return { w: W, h: H, s: stage, back, rows, front, still };
+}
+function drawScene(R, n, stage) { // the crowd hops for every basket, and keeps jumping to the beat in overtime. On a phone that can't keep up, it stands still
+  if (!scene || scene.w !== W || scene.h !== H || scene.s !== stage) scene = makeScene(stage);
+  if (calm.matches || !G.on || G.slow > 24 || !(n || G.cheer)) return cx.drawImage(scene.still, 0, 0, W, H); cx.drawImage(scene.back, 0, 0, W, H); const t = R.t / HOOP.tps, beat = n ? BPM_OT(n) / 120 : 0;
+  scene.rows.forEach((r, j) => r.two.forEach((c, o) => { const hop = n ? Math.abs(Math.sin(Math.PI * t * beat + o * 1.57 + j * .5)) * r.s * Math.min(.34, .12 + .06 * n) : G.cheer * Math.abs(Math.sin(G.cheer * 6 + o * 1.200 + j * .6)) * r.s * .24; cx.drawImage(c, 0, r.y - hop, W, r.h); }));
+}
+/* The arena walls and lights: daylight in the first quarter, then blue, green, gold, orange, red and brighter red. [top of the wall, bottom, seats, light] */
 const SKY = [["#6FCDEB", "#D9F4E6", "#4FAE9B", null], ["#274B9B", "#8FC6F2", "#1C3677", "#7CC4FF"], ["#0C5A4D", "#8ADDB0", "#084037", "#7DFFB8"], ["#C27F08", "#FFEBA0", "#8A5A0A", "#FFF0A8"], ["#A83A08", "#FFA24D", "#6A230A", "#FFBE73"], ["#5E0A18", "#E8493F", "#3A0610", "#FF6B5E"], ["#7D0014", "#FF3B30", "#4A000C", "#FF5A4A"]];
 function lights(R, n, C) { // beams from above that sweep with the clock. They swing faster and glow brighter in each overtime, but never flash.
   if (!C[3]) return; const still = calm.matches, t = R.t / HOOP.tps, sway = still ? 0 : [.5, 1, 1.5, 2.1][Math.min(3, n)], glow = n ? .34 + .05 * Math.min(4, n) + (still ? 0 : .09 * Math.sin(t * Math.min(9, 4 + 2 * n))) : .3;
@@ -301,8 +345,7 @@ function lights(R, n, C) { // beams from above that sweep with the clock. They s
 }
 function paint() {
   if (!W) return; const R = G.R || (G.R = newRound("")), n = overtimeNo(R), sky = n ? Math.min(6, 3 + n) : quarterOf4(R) - 1;
-  if (!scene || scene.w !== W || scene.h !== H || scene.s !== sky) { const c = document.createElement("canvas"), k = cv.width / W; c.width = cv.width; c.height = cv.height; const g = c.getContext("2d"); g.scale(k, k); drawScene(g, SKY[sky]); scene = { c, w: W, h: H, s: sky }; }
-  cx.save(); if (G.shake && !calm.matches) cx.translate(Math.sin(G.shake * 30) * 7 * G.shake, 0); if (n > 1 && G.on && !G.paused && !calm.matches) { const j = Math.min(3, n - 1) * .8; cx.translate(Math.sin(R.t * .9) * j, Math.cos(R.t * 1.3) * j); } cx.drawImage(scene.c, -4, -4, W + 8, H + 8); lights(R, n, SKY[sky]);
+  cx.save(); if (G.shake && !calm.matches) cx.translate(Math.sin(G.shake * 30) * 7 * G.shake, 0); if (n > 1 && G.on && !G.paused && !calm.matches) { const j = Math.min(3, n - 1) * .8; cx.translate(Math.sin(R.t * .9) * j, Math.cos(R.t * 1.3) * j); } drawScene(R, n, sky); lights(R, n, SKY[sky]); cx.drawImage(scene.front, -4, 0, W + 8, H);
   const r = Math.max(22, Math.min(30, W * .062)) * 2.4, put = (im, x, y, w, h, a) => { if (!im.ready) return; cx.save(); cx.translate(x, y); cx.rotate(a || 0); cx.drawImage(im, -w / 2, -h / 2, w, h); cx.restore(); };
   const fall = (i, Y) => { const q = placeOf(i, R.t); put(SPR[i.k], q.x * W, Y(q.y), r, r, calm.matches ? 0 : i.k === "whistle" || i.k === "ice" ? swing(R.t / 30) * .35 : (i.spin || 0) + i.a * (R.t - i.t0) / 60); };
   // The ball drops through the rim, and the net is drawn in front.
@@ -332,14 +375,14 @@ document.addEventListener("click", e => { const b = e.target.closest("button"); 
   else if (b.id === "leave") leave(); else if (b.id === "renick") ask("nick").then(b => { if (b.nick) { nick = b.nick; board = b.board; drawBoard(); } }); else if (b.id === "wagain") { link = "wait"; draw(); load(); }
   else if (b.id === "snd" || b.id === "mute") { sound = !sound; S.sound = sound; save(); try { localStorage.setItem("tome_pack_sound", sound ? "1" : "0"); } catch {} drawTop(); beep(TUNE.uncommon); }
   /* TEST TOOLS START */
-  else if (d.t) { if (d.t === "sub") S.subscriber = !S.subscriber; if (d.t === "day") { S.offset++; } if (d.t === "name") { S.nameIdea = ((S.nameIdea || 0) + 1) % CONFIG.NAME_IDEAS.length; useName(); save(); draw(); scrollTo({ top: 0 }); return toast("Name: " + CONFIG.GAME_NAME); }
-    if (d.t === "week") { let got = 0; for (let i = 0; i < 7; i++) { endRound(S, 40 + Math.floor(Math.random() * 120)); for (const k of ["daily", "subscriber", "hoop", "held", "held", "held"]) if (openPack(S, k)) got++; S.offset++; sync(); } save(); sync(); draw(); weekNews(); return toast(`Opened ${got} packs over 7 days`); }
+  else if (d.t) { if (d.t === "sub") S.subscriber = !S.subscriber; if (d.t === "day") { S.offset++; }
+    if (d.t === "week") { let got = 0; for (let i = 0; i < 7; i++) { endRound(S, 40 + Math.floor(Math.random() * 120)); for (const k of ["daily", "subscriber", "hoop", "held", "held", "held", "held", "rarePack", "tale"]) if (openPack(S, k)) got++; S.offset++; sync(); } save(); sync(); draw(); weekNews(); return toast(`Opened ${got} packs over 7 days`); }
     if (d.t === "season") S.offset += daysBetween(S.today.d, seasonEnd(S.cur.season)) + 1;
-    if (d.t === "reset") { if (b.textContent !== "Tap again to erase") { b.textContent = "Tap again to erase"; return; } { const keep = S.nameIdea; S = freshState(dayKey(Date.now())); S.nameIdea = keep; } toast("Back to an empty binder"); }
+    if (d.t === "reset") { if (b.textContent !== "Tap again to erase") { b.textContent = "Tap again to erase"; return; } S = freshState(dayKey(Date.now())); toast("Back to an empty binder"); }
     save(); sync(); draw(); weekNews(); if (d.t === "day") toast("It's now " + S.today.d); }
   /* TEST TOOLS END */
 });
 setInterval(() => { if ($("over").firstChild || G.on) return; if (sync()) draw(); else if (view === "packs") document.querySelectorAll(".pslot.done span:first-of-type").forEach(x => { if (/^Next/.test(x.textContent)) x.textContent = "Next one in " + untilNext(); }); }, 30000);
 window.__R = () => G.R; // for the tests; the server replays every counted round, so this can't add points
-$("logo").src = LOGO; useName(); sync(); save(); route(); if (link) load(); else { loadBoard(); weekNews(); }
+$("logo").src = LOGO; sync(); save(); route(); if (link) load(); else { loadBoard(); weekNews(); }
 }

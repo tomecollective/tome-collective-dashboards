@@ -74,8 +74,8 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .holo::after{opacity:.3;background:linear-gradient(112deg,transparent 30%,#fff 41%,transparent 46%,#ffffffc0 52%,transparent 58%)}
 .lux::after{opacity:.62;background:linear-gradient(112deg,transparent 36%,#ffffff30 41%,#fff 46%,#ffffff30 50%,transparent 53%,#ffffff90 56%,transparent 59%)}
 .story::after{opacity:.24;background:linear-gradient(112deg,transparent 14%,#ff8fc780 22%,#ffe27ab0 29%,#8ff0c0a0 36%,#8fe3ffb0 43%,#fff 50%,#c9a6ffb0 57%,#ff8fc780 64%,transparent 72%)}
-.foil::after{opacity:.36;background:repeating-linear-gradient(112deg,#fff0 0 3%,#ff9fd2a0 5%,#fff2a8b0 7%,#ffffff 8.5%,#a5f5d0a0 10%,#a3dcffb0 12%,#d3bcffa0 14%,#fff0 17% 20%)}
-.pocket .holo::after,.pocket .lux::after,.pocket .story::after{transform:translateX(-7%)}
+.foil::after{opacity:.62;background:linear-gradient(112deg,transparent 33%,#ffffff40 40%,#fff 46%,#ffffff40 50%,transparent 54%,#ffffffa0 57%,transparent 60%)}
+.pocket .foil::after,.pocket .holo::after,.pocket .lux::after,.pocket .story::after{transform:translateX(-7%)}
 .big .foil::after,.big .holo::after,.big .lux::after,.big .story::after{animation:sheen 3s ease-in-out 3 alternate;will-change:transform}
 @media(hover:hover){.pocket:hover .cwrap::after{transform:translateX(22%);transition:transform .7s}}
 @keyframes sheen{from{transform:translateX(-22%)}to{transform:translateX(22%)}}
@@ -154,3 +154,7 @@ body.busy{cursor:progress}body.busy .pslot .btn,body.busy #bigpack,body.busy .sw
 .textbtn{background:none;border:0;padding:6px 0;font:inherit;font-weight:600;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 a.btn{text-decoration:none;display:inline-block}
 .login{background:#FFF3C4;margin-bottom:20px;text-align:left}.login h2{margin-bottom:6px}.login .row{margin-top:14px}.court .msg a.btn{max-width:100%}
+/* gifting */
+.gift{margin-bottom:24px}.gift form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;align-items:end;margin-top:12px}.gift label{display:grid;gap:5px;font-weight:600;font-size:15px}
+.gift select,.gift input{font:600 16px/1.2 Fredoka,sans-serif;color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:12px;padding:10px;width:100%;min-width:0}.gift .btn{justify-self:start}.gift [hidden]{display:none}#gsaid{margin-top:16px}#gsaid:empty{display:none}
+.giftart{display:flex;gap:14px;justify-content:center}.giftart .packsvg{width:120px}
