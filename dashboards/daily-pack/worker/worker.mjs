@@ -100,12 +100,17 @@ const STORIES = [
 ];
 /* A card that changed seasons after the season began: a copy pulled before the change becomes the card that took its pocket. */
 const MOVED = { "2027-Q1": { "s1e-story": "s1f-story" } };
-/* The secret sixth Storybook card, earned by filling the binder. */
-const SECRET = { id:"tome", sb:6, city:"The Whole Story", line:"All 30 cities", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
+/* The secret sixth Storybook card, earned by filling the binder: a stained glass window of five cities, a different five each season, drawn in src/glass.js.
+   A full binder keeps the card of its own season. The other 25 cities follow, five a quarter, through Q2 2028. */
+const SECRETS = [
+  { id:"x1", sb:6, season:"2027-Q1", title:"The Atlantic Window", cities:["Boston", "Brooklyn", "New York", "Philadelphia", "Toronto"] },
+];
 /* ---------- Game rules. No drawing here, so the tests can run this file by itself. ---------- */
 const CARD_IDS = CAST.flatMap(c => RARITIES.map(r => c.id + "-" + r));
 const castById = Object.fromEntries(CAST.map(c => [c.id, c]));
 const storyById = Object.fromEntries(STORIES.map(s => [s.id, s]));
+const secretById = Object.fromEntries(SECRETS.map(s => [s.id, s]));
+const secretOf = season => (SECRETS.filter(s => s.season <= season).at(-1) || SECRETS[0]).id + "-secret"; // the card a full binder of that season earns
 const storiesOf = season => STORIES.filter(s => s.season === season).map(s => s.id + "-story");
 const rarityOf = id => id.split("-")[1];
 const cardNo = id => { const [c, r] = id.split("-"); if (r === "story") return CARD_IDS.length + 1 + storiesOf(storyById[c].season).indexOf(id); return RARITIES.indexOf(r) * CAST.length + CAST.findIndex(x => x.id === c) + 1; };

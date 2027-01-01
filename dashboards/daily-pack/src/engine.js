@@ -2,6 +2,8 @@
 const CARD_IDS = CAST.flatMap(c => RARITIES.map(r => c.id + "-" + r));
 const castById = Object.fromEntries(CAST.map(c => [c.id, c]));
 const storyById = Object.fromEntries(STORIES.map(s => [s.id, s]));
+const secretById = Object.fromEntries(SECRETS.map(s => [s.id, s]));
+const secretOf = season => (SECRETS.filter(s => s.season <= season).at(-1) || SECRETS[0]).id + "-secret"; // the card a full binder of that season earns
 const storiesOf = season => STORIES.filter(s => s.season === season).map(s => s.id + "-story");
 const rarityOf = id => id.split("-")[1];
 const cardNo = id => { const [c, r] = id.split("-"); if (r === "story") return CARD_IDS.length + 1 + storiesOf(storyById[c].season).indexOf(id); return RARITIES.indexOf(r) * CAST.length + CAST.findIndex(x => x.id === c) + 1; };

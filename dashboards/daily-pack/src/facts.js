@@ -39,7 +39,7 @@ const FACTS = {
     s1d: "In December 1965, two astronauts played \"Jingle Bells\" in space on a harmonica and small bells. No sleigh required.",
     s1f: "America's oldest Thanksgiving parade began in Philadelphia in 1920. Santa took a fire ladder to the eighth floor. No chimney, no problem.",
     s1e: "The Eiffel Tower was supposed to come down after 20 years. Being a giant radio antenna saved it. Always have a backup skill.",
-    tome: "\"Tome\" comes from a Greek word for a section of a scroll. In English it first meant one book of a set. You have the whole set.",
+    x1: "Some red glass gets its color from tiny specks of real gold. The red on this card is made of pixels, but it means well.",
   },
 };
 const factFor = (id, season) => { const k = Object.keys(FACTS).filter(q => q <= season).sort().at(-1); return (k && FACTS[k][id.split("-")[0]]) || ""; };

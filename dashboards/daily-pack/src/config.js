@@ -99,5 +99,8 @@ const STORIES = [
 ];
 /* A card that changed seasons after the season began: a copy pulled before the change becomes the card that took its pocket. */
 const MOVED = { "2027-Q1": { "s1e-story": "s1f-story" } };
-/* The secret sixth Storybook card, earned by filling the binder. */
-const SECRET = { id:"tome", sb:6, city:"The Whole Story", line:"All 30 cities", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
+/* The secret sixth Storybook card, earned by filling the binder: a stained glass window of five cities, a different five each season, drawn in src/glass.js.
+   A full binder keeps the card of its own season. The other 25 cities follow, five a quarter, through Q2 2028. */
+const SECRETS = [
+  { id:"x1", sb:6, season:"2027-Q1", title:"The Atlantic Window", cities:["Boston", "Brooklyn", "New York", "Philadelphia", "Toronto"] },
+];

@@ -234,12 +234,13 @@ America's oldest Thanksgiving parade began in Philadelphia in 1920. Santa took a
 - Source: https://billypenn.com/2026/11/05/52-weeks-firsts-thanksgiving-day-parade-gimbels-firstival/ (1920, the ladder and the eighth floor)
 - Source: https://www.espn.com/nba/game/_/gameId/401909317/heat-76ers (the game was played on November 25, 2026)
 
-## Storybook 6, the secret card
+## Storybook 6, the secret card, The Atlantic Window
 
-"Tome" comes from a Greek word for a section of a scroll. In English it first meant one book of a set. You have the whole set.
+Some red glass gets its color from tiny specks of real gold. The red on this card is made of pixels, but it means well.
 
-- Source: https://www.merriam-webster.com/word-of-the-day/tome-2025-01-06
-- Source: https://www.merriam-webster.com/dictionary/tome
+- Source: https://libanswers.cmog.org/faq/143930 (Corning Museum of Glass: a suspension of metallic gold particles colors glass red)
+- Source: https://www.nist.gov/node/569236 (the red of ruby gold glass comes from tiny gold particles)
+- Wording: Some red glass, not all of it.
 
 ## Storybook 7, Paris, held for Q2 2027
 

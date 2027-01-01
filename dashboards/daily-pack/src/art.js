@@ -24,8 +24,6 @@ const blossom = (x, y, r, f) => T(`translate(${x} ${y})`, [0, 72, 144, 216, 288]
 
 const wheel = (x, y, r, f = "#C9D6DB") => E(x, y, r, r, INK) + E(x, y, r * .45, r * .45, f, 3);
 const leg = (x, y, p, w = 16, h = 184) => P(`M${x} ${y} L${x + 2} ${h - 8} H${x + w - 1} L${x + w + 3} ${y}Z`, p.a) + P(`M${x} ${h - 13} H${x + w + 1} L${x + w + 3} ${h} H${x - 2}Z`, p.d);
-const book = p => P("M84 160 H100 V196 L92 186 L84 196Z", p.c) + P("M14 62 Q58 42 100 68 Q142 42 186 62 L181 168 Q138 152 100 176 Q62 152 19 168Z", p.a) + P("M25 50 Q66 32 100 58 Q134 32 175 50 L170 152 Q134 136 100 160 Q66 136 30 152Z", p.b) + L("M100 58V160", INK, 4) + shade("M100 58 Q90 51 82 48 L82 143 Q92 148 100 160Z") + shade("M100 58 Q110 51 118 48 L118 143 Q108 148 100 160Z")
-  + L("M42 66 Q62 59 80 67M43 84 Q62 77 80 85M44 102 Q62 95 80 103M45 120 Q62 113 80 121M158 66 Q138 59 120 67M157 84 Q138 77 120 85M156 102 Q138 95 120 103M155 120 Q138 113 120 121", p.a, 5) + M(P("M10 62 L30 53 L32 72 L13 80Z", p.c, 4) + P("M16 150 L34 144 L36 162 L18 170Z", p.c, 4));
 
 const DRAW = {
   bos: p => limb("M102 110 Q104 156 132 186", p.d, 7) + [45, 135, 225, 315].map(r => T(`rotate(${r} 100 88)`, P("M100 88 Q62 66 66 34 Q72 12 100 26 Q128 12 134 34 Q138 66 100 88Z", p.a) + shine("M76 44 Q75 28 88 28 Q80 36 82 50Z") + L("M100 80V46", p.b, 5))).join("") + E(100, 88, 6, 6, p.b, 4),
@@ -93,7 +91,6 @@ const DRAW = {
     + P("M148 42 Q194 76 198 120 Q180 126 160 112 Q140 96 142 62Z", p.c) + `<path d="M148 58 Q160 98 194 116 Q178 120 162 108 Q144 92 146 66Z" fill="#FFD27A"/>` + P("M146 36 Q160 34 170 50 Q194 84 200 122 Q170 98 148 54Z", p.c) + P("M112 22 Q102 14 94 18 Q100 26 98 32 Q106 36 114 32Z", p.d, 4) + dot(136, 34, 5.500) + E(148, 44, 0, 0, INK, 0),
   sat: p => P("M58 14 Q74 26 92 22 Q112 14 128 16 L124 96 Q128 118 160 128 Q196 138 198 162 L196 172 H84 L80 190 H48 L46 150 Q58 100 54 60Z", p.a) + shade("M110 18 L128 16 L124 96 Q128 118 160 128 Q196 138 198 162 H96 Q124 130 110 18Z") + P("M46 172 H84 L80 190 H48Z", p.d) + P("M84 164 H198 L197 175 H86Z", p.d) + P("M58 14 Q74 26 92 22 Q112 14 128 16 L127 38 Q112 34 92 42 Q74 46 57 36Z", p.b) + P("M66 30 H76 V52 H66ZM108 26 H118 V48 H108Z", p.d, 4)
     + L("M92 56 Q76 66 82 84 Q92 92 92 106 Q92 92 104 84 Q110 66 92 56ZM70 70 Q66 96 80 116M116 66 Q116 92 104 116", p.b, 5) + L("M130 146 Q150 134 176 146M138 156 Q154 148 170 156", p.b, 5) + shine("M66 58 L74 58 Q74 84 68 108 L62 112 Q68 84 66 58Z") + L("M46 142 Q72 154 116 134", INK, 15) + L("M46 142 Q72 154 116 134", p.c, 7) + E(116, 134, 9, 9, "#FFC93C") + L("M46 144 L28 148", INK, 13) + L("M46 144 L28 148", p.c, 5) + T("translate(18 150)", P(Array.from({ length: 16 }, (_, i) => { const a = i * Math.PI / 8, r = i % 2 ? 10 : 22; return (i ? "L" : "M") + (r * Math.cos(a)).toFixed(1) + " " + (r * Math.sin(a)).toFixed(1); }).join("") + "Z", p.c, 4) + E(0, 0, 4, 4, INK, 0)),
-  tome: p => book(p) + star(100, 24, 18, p.c) + spark(44, 20, 11, p.c) + spark(160, 22, 9, p.c),
 };
 
 /* ---------- Coloring for each rarity ---------- */
@@ -141,7 +138,7 @@ const fit = (t, max, size) => Math.min(size, max / (t.length * .6)).toFixed(1);
 
 /* City on top, bookmarks for rarity, the picture, and the card number. Nothing else. */
 function cardSVG(id, foil) { // a foil has a silver rim around its usual border. An uncommon foil also gets the night sky
-  if (id === "tome") return secretSVG(); if (rarityOf(id) === "story") return storySVG(id);
+  if (rarityOf(id) === "secret") return secretSVG(id); if (rarityOf(id) === "story") return storySVG(id);
   const [cid, r] = id.split("-"), c = castById[cid], leg = r === "legendary", ink = INK, mk = "mgold", key = cid + r + ++uid;
   const frame = { base: "#E9C48B", uncommon: "#4FD6A0", rare: "url(#rb)", legendary: `url(#${mk}f)` }[r];
   const w = leg ? { y: 14, h: 322, x: 14, w: 222 } : foil ? { y: 46, h: 270, x: 16, w: 218 } : { y: 46, h: 270, x: 11, w: 228 }, k = leg ? 1 : 1.03;
