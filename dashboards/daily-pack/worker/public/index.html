@@ -24,8 +24,8 @@ const CONFIG = {
   SUBSCRIBER_EXTRA_PACK: true, // for paid subscribers
   TIME_ZONE: "America/Chicago", // a new day starts at midnight here
   FIRST_SEASON: "2027-Q1",    // days before this quarter count toward it (a preseason)
-  // Rewards for coming back, all in the game only. pack and rare count days in a row, foil counts every day the daily pack is opened, and all three repeat.
-  STREAK: { pack: 5, foil: 7, rare: 15 },
+  // Rewards for coming back, all in the game only. foil counts every day the daily pack is opened. The track counts days in a row: packs says which day brings which one-card pack, and after the last day it starts again.
+  STREAK: { foil: 7, days: 14, packs: { 4: "uncommonPack", 9: "rarePack", 14: "legendPack" } },
   // The game and the weekly leaderboard. How it plays is in src/round.js.
   GAME: "Shot Clock",
   // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Packs go by a player's highest place, once.
@@ -282,6 +282,12 @@ a.btn{text-decoration:none;display:inline-block}
 /* weekly rewards */
 .rewards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin:14px 0 16px}.rewards h3{font-size:19px;margin:0 0 6px}.rewards ul{margin:0;padding-left:18px;display:grid;gap:3px;font-weight:500}.rewards~.note{margin:8px 0 0}
 .rewards li{white-space:nowrap}@media(max-width:430px){.rewards{gap:14px 10px}.rewards ul{font-size:15px;padding-left:16px}}@media(max-width:369px){.rewards{grid-template-columns:minmax(0,1fr)}}
+/* the 14-day track: five boxes across puts the three packs in one column, and day 14 fills the last two places */
+.th{font-size:19px;margin:20px 0 10px}.track{list-style:none;margin:0 0 14px;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.track li{position:relative;height:84px;border:3px solid var(--ink);border-radius:12px;background:#fff;display:grid;place-items:center;min-width:0}.track b{position:absolute;top:2px;left:7px;font-weight:600;font-size:15px;line-height:1.3}
+.track i{width:24px;height:24px;border:2.5px solid var(--ink);border-radius:7px;background:var(--panel);display:grid;place-items:center;margin-top:16px}.track i svg{width:18px;fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.track .on{background:#CDEFDD}.track .on i{background:var(--green)}.track .now{background:#FFF3C4;box-shadow:0 0 0 3px var(--gold)}
+.track .gets{background:#F1ECCB}.track .gets.on{background:#CDEFDD}.track .gets.now{background:#FFF3C4}.track .gets .packsvg{height:66px;width:auto;max-width:100%}.track .gets i{position:absolute;right:-6px;bottom:-6px;margin:0}.track .gets b{z-index:1;top:-7px;left:-7px;min-width:26px;padding:0 5px;text-align:center;background:var(--panel);border:2.5px solid var(--ink);border-radius:99px}.track li:last-child{grid-column:span 2}
 </style></head><body data-view="packs">
 <header class="wrap top"><img id="logo" alt="Tome Collective"><div class="who"><b>Season <span id="sno"></span></b><small id="sname"></small></div>
 <span class="pill" id="streakpill"></span><a class="icon home" id="home" aria-label="Back to the Tome Collective home page"><svg viewBox="0 0 24 24" width="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 11.500L12 4l8.500 7.500M6 10v9.500h12V10M10 19.500v-5h4v5"/></svg><span>Home</span></a><button class="icon" id="snd" type="button"></button></header>
@@ -294,7 +300,7 @@ a.btn{text-decoration:none;display:inline-block}
     <div class="packs" id="slots"></div>
   </div>
   <div class="cols">
-    <section class="panel"><h2>Your streak</h2><ul class="marks" id="marks"></ul></section>
+    <section class="panel"><h2>Your streak</h2><ul class="marks" id="marks"></ul><h3 class="th">14 days in a row</h3><ol class="track" id="track"></ol><p class="note" id="tracknote"></p><p class="note" id="tracksum"></p></section>
     <section class="panel"><h2>Pull rates per card</h2><div id="rates"></div><p class="note" id="ratenote"></p></section>
     <section class="panel wide"><h2>How the season works</h2><p class="note" id="howseason"></p><p class="note" id="howswap"></p><p class="note" id="howsave"></p></section>
   </div>
@@ -348,10 +354,10 @@ const freshDay = d => ({ d, opened: { daily: false, subscriber: false, hoop: fal
 const weekOf = day => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() + 6) % 7)); // the Monday
 const freshWeek = k => ({ k, days: {} }); // the best score of each day
 const freshState = day => ({ v: 1, offset: 0, subscriber: false, sound: false, cur: freshBinder(quarterOf(day)), shelf: [],
-  streak: { n: 0, last: "", best: 0 }, days: 0, rarePack: 0, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, tale: 0, gave: null, last: null, stats: { packs: 0, best: 0 } });
+  streak: { n: 0, last: "", best: 0 }, days: 0, uncommonPack: 0, rarePack: 0, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, tale: 0, gave: null, last: null, stats: { packs: 0, best: 0 } });
 function mend(S) { // saves from the earlier previews
   if (!S.today.round) { const r = S.today.rounds?.hoop, o = S.today.opened; S.today = { ...freshDay(S.today.d), opened: { daily: !!o.daily, subscriber: !!o.subscriber, hoop: !!o.hoop }, round: { n: r?.done ? 1 : 0, best: r?.score || 0 } }; }
-  if (!S.week?.days) S.week = { k: weekOf(S.today.d), days: S.week?.hoop || {} }; if (!S.due?.days) S.due = null; S.held = S.held || 0; S.tale = S.tale || 0; S.rarePack = S.rarePack || 0; S.days = S.days || S.streak.best; S.last = S.last?.score ? S.last : null; if (typeof S.stats.best !== "number") S.stats = { packs: S.stats.packs, best: S.stats.best?.hoop || 0 };
+  if (!S.week?.days) S.week = { k: weekOf(S.today.d), days: S.week?.hoop || {} }; if (!S.due?.days) S.due = null; S.held = S.held || 0; S.tale = S.tale || 0; S.rarePack = S.rarePack || 0; S.uncommonPack = S.uncommonPack || 0; S.days = S.days || S.streak.best; S.last = S.last?.score ? S.last : null; if (typeof S.stats.best !== "number") S.stats = { packs: S.stats.packs, best: S.stats.best?.hoop || 0 };
   for (const B of [S.cur, ...S.shelf]) for (const id in B.cards) if (!canFoil(id)) delete B.cards[id].f; // rares and legendaries used to have foils
   return S;
 }
@@ -369,8 +375,10 @@ function rollTo(S, day) {
   return { changed, newSeason };
 }
 const liveStreak = S => S.streak.last && daysBetween(S.streak.last, S.today.d) <= 1 ? S.streak.n : 0;
-const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
-const PACKS = ["daily", "subscriber", "hoop", "held", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
+/* How many boxes of the track are checked. It starts again the day after the last box, and a missed day empties it. */
+const trackDay = S => { const n = liveStreak(S), L = CONFIG.STREAK.days; return n && S.streak.last === S.today.d ? (n - 1) % L + 1 : n % L; };
+const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "uncommonPack" && S.uncommonPack > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
+const PACKS = ["daily", "subscriber", "hoop", "held", "uncommonPack", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
 
 function rollRarity(rnd) { let x = rnd() * 100; for (const r in CONFIG.RATES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
 const rollCard = (rnd, season) => { let r = rollRarity(rnd); if (r === "story") { const s = storiesOf(season); if (s.length) return s[Math.floor(rnd() * s.length)]; r = "legendary"; } return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
@@ -390,8 +398,8 @@ const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.len
 /* Opens a pack: cards go in the binder at once, so closing the page mid-reveal loses nothing. */
 function openPack(S, kind, rnd = Math.random) {
   if (!packReady(S, kind)) return null;
-  const one = { tale: "story", rarePack: "rare", legendPack: "legendary" }[kind];
-  if (one) { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, one), pool = left.length ? left : idsOf(one), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // a rare or legendary you don't have yet, until you have them all
+  const one = { tale: "story", uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[kind];
+  if (one) { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, one), pool = left.length ? left : idsOf(one), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // an uncommon, rare or legendary you don't have yet, until you have them all
     return { kind, single: true, rewards: [], cards: [{ id, isNew: give(S, id), foil: false }], full: justFilled(S) }; }
   if (kind === "held") S.held--; else S.today.opened[kind] = true; S.stats.packs++;
   const cards = Array.from({ length: CONFIG.CARDS_PER_PACK }, () => { const id = rollCard(rnd, S.cur.season); return { id, isNew: give(S, id), foil: false }; }); foilRoll(S, cards, rnd);
@@ -401,9 +409,8 @@ function openPack(S, kind, rnd = Math.random) {
     S.streak.n = S.streak.last && daysBetween(S.streak.last, day) === 1 ? S.streak.n + 1 : 1;
     S.streak.last = day; S.streak.best = Math.max(S.streak.best, S.streak.n);
     const n = S.streak.n, d = ++S.days;
-    if (n % K.pack === 0) { S.held++; rewards.push({ type: "pack", n }); }
     if (d % K.foil === 0) { const id = freeFoil(S, rnd); if (!id) S.held++; rewards.push(id ? { type: "foil", id, n: d } : { type: "pack", n: d, all: true }); } // every foil found: a bonus pack instead
-    if (n % K.rare === 0) { S.rarePack++; rewards.push({ type: "rarePack", n }); }
+    const k = K.packs[trackDay(S)]; if (k) { S[k] = (S[k] || 0) + 1; rewards.push({ type: k, n }); }
   }
   return { kind, cards, rewards, full: justFilled(S) };
 }
@@ -673,7 +680,7 @@ const CREST = P("M10 26Q56 8 100 32Q144 8 190 26L186 124Q142 108 100 130Q58 108 
 const CLOCK = `<g stroke-linecap="round" stroke-linejoin="round"><rect x="12" y="-24" width="176" height="146" rx="12" fill="#E8622C" stroke="${INK}" stroke-width="5"/><rect x="24" y="-12" width="152" height="122" rx="5" fill="#EAF7F6" stroke="${INK}" stroke-width="4"/><path d="M36 100L74 -4H98L60 100Z" fill="#fff" opacity=".75"/><path d="M50 2H88V25H50V48H88M112 2V26H150M150 2V48" fill="none" stroke="#D8391B" stroke-width="12"/></g>` + HOOP_ART(98, 39);
 const PACK_LOOK = { base: ["#C9973F", "#D9AC58", "#FEFFEF", "Base pack"], uncommon: ["#1FA877", "#35BC8B", "#D8FFE9", "Uncommon pack"], rare: ["#5B4BD1", "#7364E6", "#C9BEFF", "Rare pack"], legendary: ["#D98A00", "#F0A412", "#FFF1B0", "Legendary pack"],
    daily: ["#0D7959", "#14946D", "#FFB515", "Daily pack"], subscriber: ["#5B4BD1", "#7364E6", "#FF9CC2", "Premium pack"], hoop: ["#E8622C", "#F58145", "#FFE27A", CONFIG.GAME + " pack"], held: ["#16232B", "#26394A", "#FFB515", "Bonus pack"], tale: ["#8C3FC4", "#FF6F91", "#FFE27A", "Storybook pack"] };
-const packSVG = kind => { kind = { rarePack: "rare", legendPack: "legendary" }[kind] || kind; const u = ++uid, [a, b, c, label] = PACK_LOOK[kind], zig = y => Array.from({ length: 21 }, (_, i) => `L${10 + i * 12} ${y + (i % 2 ? 7 : 0)}`).join("");
+const packSVG = kind => { kind = { uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[kind] || kind; const u = ++uid, [a, b, c, label] = PACK_LOOK[kind], zig = y => Array.from({ length: 21 }, (_, i) => `L${10 + i * 12} ${y + (i % 2 ? 7 : 0)}`).join("");
   return `<svg class="packsvg" viewBox="0 0 260 372" aria-hidden="true"><clipPath id="kp${u}"><path id="pp${u}" d="M10 8${zig(8)}V364${Array.from({ length: 21 }, (_, i) => `L${250 - i * 12} ${364 - (i % 2 ? 7 : 0)}`).join("")}Z"/></clipPath>
 <g clip-path="url(#kp${u})"><rect width="260" height="372" fill="${a}"/><g stroke="${b}" stroke-width="26">${[-260, -170, -80, 10, 100, 190, 280].map(x => `<path d="M${x} 372L${x + 270} 0"/>`).join("")}</g><rect width="260" height="42" fill="#fff" opacity=".22"/><rect y="332" width="260" height="42" fill="#fff" opacity=".22"/><path d="M22 14V38M38 14V38M54 14V38M70 14V38M86 14V38M102 14V38M118 14V38M134 14V38M150 14V38M166 14V38M182 14V38M198 14V38M214 14V38M230 14V38M22 338V360M38 338V360M54 338V360M70 338V360M86 338V360M102 338V360M118 338V360M134 338V360M150 338V360M166 338V360M182 338V360M198 338V360M214 338V360M230 338V360" stroke="${INK}" opacity=".22" stroke-width="4"/>
 ${rays(130, 208, 16, 128, c, .95)}<circle cx="130" cy="208" r="84" fill="#FEFFEF" stroke="${INK}" stroke-width="5"/><path d="M26 42Q46 170 30 330H12V42Z" fill="#fff" opacity=".2"/></g><use href="#pp${u}" fill="none" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/><path d="M11 44H249M11 330H249" stroke="${INK}" stroke-width="4"/>
@@ -806,8 +813,8 @@ async function fromServer(path, body) { // opening a pack or an exchange: the se
 }
 
 /* ---------- Packs screen ---------- */
-const SLOT = { daily: "One free pack every day", subscriber: "One extra pack, a perk for paid members", hoop: "For playing " + CONFIG.GAME + " today", held: "Five extra cards", rarePack: "One rare card", legendPack: "One legendary card", tale: "One special matchup card" };
-const PACK_NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " pack"])), daily: "Daily pack", subscriber: "Premium pack", hoop: CONFIG.GAME + " pack", held: "Bonus pack", rarePack: "Rare pack", legendPack: "Legendary pack", tale: "Storybook pack" };
+const SLOT = { daily: "One free pack every day", subscriber: "One extra pack, a perk for paid members", hoop: "For playing " + CONFIG.GAME + " today", held: "Five extra cards", uncommonPack: "One uncommon card", rarePack: "One rare card", legendPack: "One legendary card", tale: "One special matchup card" };
+const PACK_NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " pack"])), daily: "Daily pack", subscriber: "Premium pack", hoop: CONFIG.GAME + " pack", held: "Bonus pack", uncommonPack: "Uncommon pack", rarePack: "Rare pack", legendPack: "Legendary pack", tale: "Storybook pack" };
 function untilNext() { const m = Math.ceil(msToNextDay(nowMs()) / 6e4); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + m % 60 + "m"; }
 function drawTop() {
   const s = seasonInfo(S.cur.season); $("sno").textContent = s.no; $("sname").textContent = s.name;
@@ -822,15 +829,18 @@ function drawPacks() {
   $("gname").textContent = CONFIG.GAME_NAME; $("gname").style.setProperty("--n", Math.max(...CONFIG.GAME_NAME.split(" ").map(w => w.length), 5));
   $("bigpack").innerHTML = packSVG(first || "daily"); $("bigpack").style.opacity = first || guest() ? 1 : .55;
   $("bigpack").setAttribute("aria-label", first ? "Open your " + PACK_NAME[first].toLowerCase() : "No packs left today"); $("bigpack").disabled = !first;
-  $("marks").closest(".panel").hidden = guest(); $("slots").innerHTML = guest() ? LOGIN("Log in to open packs", "Any Tome subscription works, free or paid. You get a pack a day and a binder that follows you to every phone and computer.") + `<div class="pslot">${packSVG("hoop")}<div><b>${CONFIG.GAME}</b><span>Play as many rounds as you like</span></div><button class="btn small plain" type="button" data-go="play">Play</button></div>` : PACKS.filter(k => (k !== "subscriber" || CONFIG.SUBSCRIBER_EXTRA_PACK) && (k !== "held" || S.held) && (k !== "tale" || S.tale) && (k !== "rarePack" || S.rarePack) && (k !== "legendPack" || S.legendPack)).map(k => {
+  $("marks").closest(".panel").hidden = guest(); $("slots").innerHTML = guest() ? LOGIN("Log in to open packs", "Any Tome subscription works, free or paid. You get a pack a day and a binder that follows you to every phone and computer.") + `<div class="pslot">${packSVG("hoop")}<div><b>${CONFIG.GAME}</b><span>Play as many rounds as you like</span></div><button class="btn small plain" type="button" data-go="play">Play</button></div>` : PACKS.filter(k => (k !== "subscriber" || CONFIG.SUBSCRIBER_EXTRA_PACK) && (k !== "held" || S.held) && (k !== "tale" || S.tale) && (k !== "uncommonPack" || S.uncommonPack) && (k !== "rarePack" || S.rarePack) && (k !== "legendPack" || S.legendPack)).map(k => {
     const done = S.today.opened[k], can = packReady(S, k);
-    const note = done ? "Next one in " + untilNext() : k === "hoop" && !can ? "Play a round, whatever you score" : ["held", "rarePack", "legendPack", "tale"].includes(k) && S[k] > 1 ? `${S[k]} waiting for you` : SLOT[k];
+    const note = done ? "Next one in " + untilNext() : k === "hoop" && !can ? "Play a round, whatever you score" : ["held", "uncommonPack", "rarePack", "legendPack", "tale"].includes(k) && S[k] > 1 ? `${S[k]} waiting for you` : SLOT[k];
     const btn = can ? `<button class="btn small" type="button" data-open="${k}">Open</button>` : done ? `<span class="pill" style="border-width:2.500px">Opened</span>` : k === "hoop" ? `<button class="btn small plain" type="button" data-go="play">Play</button>` : `<span class="pill" style="border-width:2.500px">Locked</span>`;
     return `<div class="pslot${done ? " done" : ""}">${packSVG(k)}<div><b>${PACK_NAME[k]}</b><span>${note}</span></div>${btn}</div>`; }).join("");
   drawGift();
-  const K = CONFIG.STREAK, n = liveStreak(S), next = (v, k) => (Math.floor(v / k) + 1) * k;
-  $("marks").innerHTML = [["Free bonus pack", n % K.pack, K.pack, `Day ${next(n, K.pack)} in a row`], ["New foil", S.days % K.foil, K.foil, `Day ${next(S.days, K.foil)} in all`], ["Rare pack", n % K.rare, K.rare, `Day ${next(n, K.rare)} in a row`]]
-    .map(([t, a, b, e]) => `<li><b>${t}</b><em>${e}</em>${barHTML(a, b)}</li>`).join("") + `<li><span class="note" style="grid-column:1/-1">${S.today.opened.daily ? "Today is counted. " : "Open your daily pack to count today. "}A missed day starts the first and last ones over, but the foil keeps counting every day you play. You've played ${plural(S.days, "day")}, and your longest streak is ${plural(S.streak.best, "day")}.</span></li>`;
+  const K = CONFIG.STREAK, at = trackDay(S), foilAt = (Math.floor(S.days / K.foil) + 1) * K.foil, box = d => { const k = K.packs[d], on = d <= at, now = d === at + 1, what = k ? PACK_NAME[k] : ""; // one day of the track: a card, or the pack that day brings
+    return `<li class="${k ? "gets" : ""}${on ? " on" : now ? " now" : ""}" aria-label="Day ${d}${what ? ", " + what.toLowerCase() : ""}${on ? ", checked" : now ? ", next" : ""}"><b>${d}</b>${k ? packSVG(k) : ""}<i>${on ? '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.500l4 4L16 6"/></svg>' : ""}</i></li>`; };
+  $("marks").innerHTML = `<li><b>New foil</b><em>Day ${foilAt} in all</em>${barHTML(S.days % K.foil, K.foil)}</li>`;
+  $("track").innerHTML = Array.from({ length: K.days }, (_, i) => box(i + 1)).join("");
+  $("tracknote").textContent = `${Object.entries(K.packs).map(([d, k], i) => `${i ? "day" : "Day"} ${d}${i ? "" : " brings"} ${/^[aeiou]/i.test(PACK_NAME[k]) ? "an" : "a"} ${PACK_NAME[k].toLowerCase()}`).join(", ").replace(/,([^,]*)$/, " and$1")}. ${S.today.opened.daily ? "Today is counted." : "Open your daily pack to check today's box."} A missed day goes back to day 1, and after day ${K.days} it starts again.`;
+  $("tracksum").textContent = `You've played ${plural(S.days, "day")}, and your longest streak is ${plural(S.streak.best, "day")}.`;
   $("rates").innerHTML = Object.keys(CONFIG.RATES).map(r => `<div class="rate"><span>${RARITY[r].label}</span><div class="bar"><i style="width:${CONFIG.RATES[r]}%;background:${RARITY[r].color}"></i></div><span>${CONFIG.RATES[r]}%</span></div>`).join("");
   $("ratenote").textContent = `Every five-card pack uses these rates, and each of the ${CAST.length} cities is equally likely. About 1 in ${Math.round(100 / CONFIG.FOIL)} ${CONFIG.FOIL_IN.join(" and ")} cards comes out as a shiny foil. Rares, legendaries and Storybook cards come one way, with a shine of their own. Storybook cards are ${storiesOf(S.cur.season).length} special matchups that mark real games.`;
   const end = new Date(seasonEnd(S.cur.season) + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" }), left = daysBetween(S.today.d, seasonEnd(S.cur.season)) + 1;
@@ -933,8 +943,8 @@ function showPack(res, again) { // again: straight to the card, no wrapper to te
   if (again) { step = "flip"; deal(); }
   let ri = 0;
   function rewardOr() { const w = res.rewards[ri++]; if (!w) return finish(); step = "reward"; const more = ri < res.rewards.length;
-    head.textContent = plural(w.n, "day") + (w.type === "foil" || w.all ? " played" : " in a row"); o.dataset.r = w.type === "pack" ? "legendary" : "rare"; o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
-    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `A new foil for your binder: ${esc(cityOf(w.id))}.`] : [`<span class="cwrap">${packSVG(w.type === "pack" ? "held" : w.type)}</span>`, w.type === "pack" ? "A free bonus pack is waiting for you." : "A rare pack is waiting for you, with a rare you don't have yet."];
+    head.textContent = plural(w.n, "day") + (w.type === "foil" || w.all ? " played" : " in a row"); const tier = { uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[w.type]; o.dataset.r = tier || (w.type === "pack" ? "legendary" : "rare"); o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
+    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `A new foil for your binder: ${esc(cityOf(w.id))}.`] : [`<span class="cwrap">${packSVG(w.type === "pack" ? "held" : w.type)}</span>`, w.type === "pack" ? "A free bonus pack is waiting for you." : `${tier === "uncommon" ? "An" : "A"} ${tier} pack is waiting for you.`];
     mid.innerHTML = `<div class="reward big">${art}<p class="lead">${txt}</p></div>`; say(txt); next.textContent = more ? "Next" : "Add to binder"; }
   function finish() { const full = res.full; closeOver(); if (!one) scrollTo(0, 0); if (full) fullBinder(); else { const left = packsReady(S).length; toast(left ? plural(left, "pack") + " still to open" : `${ownedCount(S.cur)} of ${CARD_IDS.length} cards in your binder`); } }
 }

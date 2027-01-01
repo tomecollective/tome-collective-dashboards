@@ -18,8 +18,8 @@ const CONFIG = {
   SUBSCRIBER_EXTRA_PACK: true, // for paid subscribers
   TIME_ZONE: "America/Chicago", // a new day starts at midnight here
   FIRST_SEASON: "2027-Q1",    // days before this quarter count toward it (a preseason)
-  // Rewards for coming back, all in the game only. pack and rare count days in a row, foil counts every day the daily pack is opened, and all three repeat.
-  STREAK: { pack: 5, foil: 7, rare: 15 },
+  // Rewards for coming back, all in the game only. foil counts every day the daily pack is opened. The track counts days in a row: packs says which day brings which one-card pack, and after the last day it starts again.
+  STREAK: { foil: 7, days: 14, packs: { 4: "uncommonPack", 9: "rarePack", 14: "legendPack" } },
   // The game and the weekly leaderboard. How it plays is in src/round.js.
   GAME: "Shot Clock",
   // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Packs go by a player's highest place, once.

@@ -15,8 +15,8 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   version, about 1 in 20 of them. Foils are counted separately, sit on top of the regular card in the binder and
   are never spent on exchanges. A swap (10 base, 5 uncommon, 2 rare or 2 legendary
   spares) has a 10% chance of a card one rarity up. For legendaries that's a Storybook card they don't have.
-- **Coming back:** a bonus pack every 5 days in a row, a new foil every 7 days in all and a rare pack every 15 days
-  in a row. In the hoop game, every 10 balls caught in a row pays 5 bonus points, and a miss or a wrong catch starts
+- **Coming back:** a new foil every 7 days in all, and a 14-day track of days in a row with an uncommon pack on day 4,
+  a rare pack on day 9 and a legendary pack on day 14. Then the track starts again, and a missed day goes back to day 1. In the hoop game, every 10 balls caught in a row pays 5 bonus points, and a miss or a wrong catch starts
   the count over. Touch screens get a thumb bar under the court, and a pause button holds Keep playing and Start over. A full binder brings the secret sixth Storybook card and gold card backs.
 - **Shot Clock:** four 10-second quarters, each faster, with the last five seconds faster still. Every 50 points adds ten seconds of overtime, and each
   overtime is faster than the last. Everything but gold falls straight until then. Lights change and the crowd grows

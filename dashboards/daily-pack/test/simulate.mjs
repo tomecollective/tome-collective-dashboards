@@ -11,7 +11,7 @@ for (const packs of [1, 2, 3]) {
     for (let d = 1; d <= 90; d++) {
       G.rollTo(S, day);
       if (packs > 1) S.today.round.n = 1;
-      for (const k of ["daily", "subscriber", "hoop"]) G.openPack(S, k); if (packs > 1) for (const k of ["held", "rarePack"]) while (G.openPack(S, k));
+      for (const k of ["daily", "subscriber", "hoop"]) G.openPack(S, k); for (const k of ["held", "uncommonPack", "rarePack", "legendPack"]) while (G.openPack(S, k));
       for (const r of G.RARITIES) while (G.exchange(S, r));
       if (G.ownedCount(S.cur) === 120) at = Math.min(at, d); day = G.addDays(day, 1);
     }
