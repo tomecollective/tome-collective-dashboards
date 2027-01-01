@@ -18,6 +18,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 - **Coming back:** a new foil every 7 days in all, and a 14-day track of days in a row with an uncommon pack on day 4,
   a rare pack on day 9 and a legendary pack on day 14. Then the track starts again, and a missed day goes back to day 1. In the hoop game, every 10 balls caught in a row pays 5 bonus points, and a miss or a wrong catch starts
   the count over. Touch screens get a thumb bar under the court, and a pause button holds Keep playing and Start over. A full binder brings the secret sixth Storybook card and gold card backs.
+  The secret card is a stained glass window of five cities, a different five each season (`SECRETS` in `src/config.js`, drawn in `src/glass.js`).
 - **Shot Clock:** four 10-second quarters, each faster, with the last five seconds faster still. Every 50 points adds ten seconds of overtime, and each
   overtime is faster than the last. Everything but gold falls straight until then. Lights change and the crowd grows
   with each stretch. A ball that isn't caught cleanly bounces off the rim.
@@ -46,7 +47,9 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 ## Changing things
 
 Settings (name, pull rates, exchange, streaks, bonus packs) are in `src/config.js`, the game in `src/round.js`,
-the drawings in `src/art.js` and `src/stories.js`. A new season needs five new Storybook cards. Tapping a card shows a fun fact
+the drawings in `src/art.js`, `src/stories.js` and `src/glass.js`. A new season needs five new Storybook cards and a new
+secret card. Each marks a game played before that season starts. Paris (January 14, 2027) already waits in Q2 2027 as SB-7. A card
+that changes seasons midway goes in `MOVED` in `src/config.js`, so a copy already pulled turns into the card that took its place. Tapping a card shows a fun fact
 from `src/facts.js`, with every source in `docs/facts-2027-Q1.md`. A new season can have its own set; without one it keeps the last. Then:
 
 ```

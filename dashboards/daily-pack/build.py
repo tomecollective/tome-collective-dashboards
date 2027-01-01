@@ -21,6 +21,7 @@ const LOGO = "{b64("src/logo.webp","image/webp")}";
 {rd("src/engine.js")}
 {rd("src/round.js")}
 {rd("src/art.js")}
+{rd("src/glass.js")}
 {rd("src/stories.js")}
 {rd("src/facts.js")}
 {rd("src/app.js")}</script></body></html>

@@ -88,20 +88,29 @@ CAST.sort((x, y) => x.city < y.city ? -1 : x.city > y.city ? 1 : 0); // the bind
 /* Five special cards a season: full-art matchups that mark a real game. Facts only: two cities and a date, never who won.
    Each one has its own drawing in src/art.js under the same id. A new season needs five new lines here and five new drawings.
    sb is the card's own SB number. It never starts over: the secret card is SB-6, so the next season runs from SB-7 to SB-12.
-   Schedule checked Dec 31, 2026: nba.com key dates, and Yahoo Sports for January 1. */
+   A card marks a game that was played before its season starts. Dates checked January 1, 2027, at nba.com and espn.com. */
 const STORIES = [
-  { id:"s1a", sb:1, season:"2027-Q1", title:"Opening Night",   cities:["New York", "Philadelphia"],     date:"October 20, 2026" },
+  { id:"s1a", sb:1, season:"2027-Q1", title:"Opening Night",   cities:["Philadelphia", "New York"],     date:"October 20, 2026" },
   { id:"s1b", sb:2, season:"2027-Q1", title:"Mexico City",     cities:["Denver", "Indiana"],            date:"November 7, 2026" },
-  { id:"s1c", sb:3, season:"2027-Q1", title:"December Final",  cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
-  { id:"s1d", sb:4, season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
-  { id:"s1e", sb:5, season:"2027-Q1", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
+  { id:"s1c", sb:3, season:"2027-Q1", title:"Cup Final",       cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
+  { id:"s1d", sb:4, season:"2027-Q1", title:"Christmas Day",   cities:["San Antonio", "New York"],      date:"December 25, 2026" },
+  { id:"s1g", sb:5, season:"2027-Q1", title:"Father and Son",  cities:["Philadelphia", "Los Angeles"],  date:"December 25, 2026" },
+  /* Q2 2027, the first of five. The other four, SB-8 to SB-11, and a new secret card, SB-12, come before April 1. */
+  { id:"s1e", sb:7, season:"2027-Q2", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
 ];
-/* The secret sixth Storybook card, earned by filling the binder. */
-const SECRET = { id:"tome", sb:6, city:"The Whole Story", line:"All 30 cities", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
+/* A card that changed seasons after the season began: a copy pulled before the change becomes the card that took its pocket. */
+const MOVED = { "2027-Q1": { "s1e-story": "s1g-story" } };
+/* The secret sixth Storybook card, earned by filling the binder: a stained glass window of five cities, a different five each season, drawn in src/glass.js.
+   A full binder keeps the card of its own season. The other 25 cities follow, five a quarter, through Q2 2028. */
+const SECRETS = [
+  { id:"x1", sb:6, season:"2027-Q1", title:"The Atlantic Window", cities:["Boston", "Brooklyn", "New York", "Philadelphia", "Toronto"] },
+];
 /* ---------- Game rules. No drawing here, so the tests can run this file by itself. ---------- */
 const CARD_IDS = CAST.flatMap(c => RARITIES.map(r => c.id + "-" + r));
 const castById = Object.fromEntries(CAST.map(c => [c.id, c]));
 const storyById = Object.fromEntries(STORIES.map(s => [s.id, s]));
+const secretById = Object.fromEntries(SECRETS.map(s => [s.id, s]));
+const secretOf = season => (SECRETS.filter(s => s.season <= season).at(-1) || SECRETS[0]).id + "-secret"; // the card a full binder of that season earns
 const storiesOf = season => STORIES.filter(s => s.season === season).map(s => s.id + "-story");
 const rarityOf = id => id.split("-")[1];
 const cardNo = id => { const [c, r] = id.split("-"); if (r === "story") return CARD_IDS.length + 1 + storiesOf(storyById[c].season).indexOf(id); return RARITIES.indexOf(r) * CAST.length + CAST.findIndex(x => x.id === c) + 1; };
@@ -126,10 +135,16 @@ const weekOf = day => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() +
 const freshWeek = k => ({ k, days: {} }); // the best score of each day
 const freshState = day => ({ v: 1, offset: 0, subscriber: false, sound: false, cur: freshBinder(quarterOf(day)), shelf: [],
   streak: { n: 0, last: "", best: 0 }, days: 0, uncommonPack: 0, rarePack: 0, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, tale: 0, gave: null, last: null, stats: { packs: 0, best: 0 } });
+function moveCards(S) { // true if a binder held a card that has moved to another season
+  let hit = false;
+  for (const B of [S.cur, ...S.shelf]) for (const [from, to] of Object.entries(MOVED[B.season] || {})) if (B.cards[from]) { const h = B.cards[to] || (B.cards[to] = { n: 0 }); h.n += B.cards[from].n; delete B.cards[from]; hit = true; }
+  return hit;
+}
 function mend(S) { // saves from the earlier previews
   if (!S.today.round) { const r = S.today.rounds?.hoop, o = S.today.opened; S.today = { ...freshDay(S.today.d), opened: { daily: !!o.daily, subscriber: !!o.subscriber, hoop: !!o.hoop }, round: { n: r?.done ? 1 : 0, best: r?.score || 0 } }; }
   if (!S.week?.days) S.week = { k: weekOf(S.today.d), days: S.week?.hoop || {} }; if (!S.due?.days) S.due = null; S.held = S.held || 0; S.tale = S.tale || 0; S.rarePack = S.rarePack || 0; S.uncommonPack = S.uncommonPack || 0; S.days = S.days || S.streak.best; S.last = S.last?.score ? S.last : null; if (typeof S.stats.best !== "number") S.stats = { packs: S.stats.packs, best: S.stats.best?.hoop || 0 };
   for (const B of [S.cur, ...S.shelf]) for (const id in B.cards) if (!canFoil(id)) delete B.cards[id].f; // rares and legendaries used to have foils
+  moveCards(S);
   return S;
 }
 
@@ -400,6 +415,7 @@ async function handleApi(request, env, path) {
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice
     const row = await env.DB.prepare("SELECT state, ver FROM binders WHERE sub_id = ?1").bind(sub).first();
     let write = !row, result = null, seed = null, moved = 0; const S = row ? JSON.parse(row.state) : freshState(day);
+    if (moveCards(S)) write = true;
     const live = S.live && now - S.live.at < 36e5 && (S.live.day === day || dayKey(now - LATE) === S.live.day) ? S.live : null; // the round being played
     if (path === "/api/finish" && live && body.seed === live.seed) { // replay it: the score is worked out here, never sent by the page
       const R = replay(live.seed, body.moves), quick = R && R.t / HOOP.tps * 1000 > now - live.at + 3000; // longer than the time that has passed

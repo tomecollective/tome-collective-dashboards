@@ -2,6 +2,8 @@
 const CARD_IDS = CAST.flatMap(c => RARITIES.map(r => c.id + "-" + r));
 const castById = Object.fromEntries(CAST.map(c => [c.id, c]));
 const storyById = Object.fromEntries(STORIES.map(s => [s.id, s]));
+const secretById = Object.fromEntries(SECRETS.map(s => [s.id, s]));
+const secretOf = season => (SECRETS.filter(s => s.season <= season).at(-1) || SECRETS[0]).id + "-secret"; // the card a full binder of that season earns
 const storiesOf = season => STORIES.filter(s => s.season === season).map(s => s.id + "-story");
 const rarityOf = id => id.split("-")[1];
 const cardNo = id => { const [c, r] = id.split("-"); if (r === "story") return CARD_IDS.length + 1 + storiesOf(storyById[c].season).indexOf(id); return RARITIES.indexOf(r) * CAST.length + CAST.findIndex(x => x.id === c) + 1; };
@@ -26,10 +28,16 @@ const weekOf = day => addDays(day, -((new Date(day + "T12:00:00Z").getUTCDay() +
 const freshWeek = k => ({ k, days: {} }); // the best score of each day
 const freshState = day => ({ v: 1, offset: 0, subscriber: false, sound: false, cur: freshBinder(quarterOf(day)), shelf: [],
   streak: { n: 0, last: "", best: 0 }, days: 0, uncommonPack: 0, rarePack: 0, goldBack: false, today: freshDay(day), week: freshWeek(weekOf(day)), due: null, held: 0, tale: 0, gave: null, last: null, stats: { packs: 0, best: 0 } });
+function moveCards(S) { // true if a binder held a card that has moved to another season
+  let hit = false;
+  for (const B of [S.cur, ...S.shelf]) for (const [from, to] of Object.entries(MOVED[B.season] || {})) if (B.cards[from]) { const h = B.cards[to] || (B.cards[to] = { n: 0 }); h.n += B.cards[from].n; delete B.cards[from]; hit = true; }
+  return hit;
+}
 function mend(S) { // saves from the earlier previews
   if (!S.today.round) { const r = S.today.rounds?.hoop, o = S.today.opened; S.today = { ...freshDay(S.today.d), opened: { daily: !!o.daily, subscriber: !!o.subscriber, hoop: !!o.hoop }, round: { n: r?.done ? 1 : 0, best: r?.score || 0 } }; }
   if (!S.week?.days) S.week = { k: weekOf(S.today.d), days: S.week?.hoop || {} }; if (!S.due?.days) S.due = null; S.held = S.held || 0; S.tale = S.tale || 0; S.rarePack = S.rarePack || 0; S.uncommonPack = S.uncommonPack || 0; S.days = S.days || S.streak.best; S.last = S.last?.score ? S.last : null; if (typeof S.stats.best !== "number") S.stats = { packs: S.stats.packs, best: S.stats.best?.hoop || 0 };
   for (const B of [S.cur, ...S.shelf]) for (const id in B.cards) if (!canFoil(id)) delete B.cards[id].f; // rares and legendaries used to have foils
+  moveCards(S);
   return S;
 }
 
