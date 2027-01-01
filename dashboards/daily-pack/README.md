@@ -46,7 +46,8 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 ## Changing things
 
 Settings (name, pull rates, exchange, streaks, bonus packs) are in `src/config.js`, the game in `src/round.js`,
-the drawings in `src/art.js` and `src/stories.js`. A new season needs five new Storybook cards. Then:
+the drawings in `src/art.js` and `src/stories.js`. A new season needs five new Storybook cards. Tapping a card shows a fun fact
+from `src/facts.js`, with every source in `docs/facts-2027-Q1.md`. A new season can have its own set; without one it keeps the last. Then:
 
 ```
 python3 build.py            # writes worker/public/index.html, worker/worker.mjs and a local preview, daily-pack.html

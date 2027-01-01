@@ -86,7 +86,7 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .ftag{position:absolute;left:50%;transform:translateX(-50%);top:-9px;background:linear-gradient(90deg,#C9D6DB,#FFFFFF,#DCEBFF,#FFFFFF);border:2.5px solid var(--ink);border-radius:99px;font:600 13px/19px Fredoka,sans-serif;padding:0 9px;z-index:2;color:var(--ink)}
 /* opening */
 .over{position:fixed;inset:0;z-index:50;display:grid;place-items:center;color:var(--cream);background:repeating-linear-gradient(-24deg,#0D7959 0 64px,#0B6C4F 64px 128px);overflow:hidden;transition:background-color .3s;touch-action:none;user-select:none;-webkit-user-select:none}
-.over.modal{background:rgba(22,35,43,.82);touch-action:auto;overflow:auto;padding:20px 16px;user-select:auto;-webkit-user-select:auto}
+.over.modal{background:rgba(22,35,43,.82);touch-action:auto;overflow:hidden auto;padding:20px 16px;user-select:auto;-webkit-user-select:auto}
 .over .dim{position:absolute;inset:0;background:#0C1420;opacity:0;transition:opacity .45s}.over[data-r=rare] .dim{opacity:.55;background:#23135E}.over[data-r=legendary] .dim,.over[data-r=story] .dim{opacity:.86}
 .stage{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;justify-items:center;align-items:center;width:100%;height:100%;max-height:900px;padding:max(16px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom));text-align:center}
 .stage h2{font-size:clamp(27px,7vw,42px);min-height:1.1em;-webkit-text-stroke:.16em var(--ink);paint-order:stroke fill}
@@ -181,3 +181,6 @@ a.btn{text-decoration:none;display:inline-block}
 .track i{width:24px;height:24px;border:2.5px solid var(--ink);border-radius:7px;background:var(--panel);display:grid;place-items:center;margin-top:16px}.track i svg{width:18px;fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
 .track .on{background:#CDEFDD}.track .on i{background:var(--green)}.track .now{background:#FFF3C4;box-shadow:0 0 0 3px var(--gold)}
 .track .gets{background:#F1ECCB}.track .gets.on{background:#CDEFDD}.track .gets.now{background:#FFF3C4}.track .gets .packsvg{height:66px;width:auto;max-width:100%}.track .gets i{position:absolute;right:-6px;bottom:-6px;margin:0}.track .gets b{z-index:1;top:-7px;left:-7px;min-width:26px;padding:0 5px;text-align:center;background:var(--panel);border:2.5px solid var(--ink);border-radius:99px}.track li:last-child{grid-column:span 2}
+/* a card's fact, with what you own in small type under it */
+.fact{font-weight:600;font-size:18px;line-height:1.4;margin:0;text-wrap:pretty}.own{font-size:14px;line-height:1.4;margin:8px 0 0;opacity:.8}
+@media(max-height:760px){.mcard.big .mhold{width:max(190px,min(100%,300px,calc((100dvh - 300px)*.714)))}}

@@ -195,7 +195,7 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .ftag{position:absolute;left:50%;transform:translateX(-50%);top:-9px;background:linear-gradient(90deg,#C9D6DB,#FFFFFF,#DCEBFF,#FFFFFF);border:2.5px solid var(--ink);border-radius:99px;font:600 13px/19px Fredoka,sans-serif;padding:0 9px;z-index:2;color:var(--ink)}
 /* opening */
 .over{position:fixed;inset:0;z-index:50;display:grid;place-items:center;color:var(--cream);background:repeating-linear-gradient(-24deg,#0D7959 0 64px,#0B6C4F 64px 128px);overflow:hidden;transition:background-color .3s;touch-action:none;user-select:none;-webkit-user-select:none}
-.over.modal{background:rgba(22,35,43,.82);touch-action:auto;overflow:auto;padding:20px 16px;user-select:auto;-webkit-user-select:auto}
+.over.modal{background:rgba(22,35,43,.82);touch-action:auto;overflow:hidden auto;padding:20px 16px;user-select:auto;-webkit-user-select:auto}
 .over .dim{position:absolute;inset:0;background:#0C1420;opacity:0;transition:opacity .45s}.over[data-r=rare] .dim{opacity:.55;background:#23135E}.over[data-r=legendary] .dim,.over[data-r=story] .dim{opacity:.86}
 .stage{position:relative;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;justify-items:center;align-items:center;width:100%;height:100%;max-height:900px;padding:max(16px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom));text-align:center}
 .stage h2{font-size:clamp(27px,7vw,42px);min-height:1.1em;-webkit-text-stroke:.16em var(--ink);paint-order:stroke fill}
@@ -290,6 +290,9 @@ a.btn{text-decoration:none;display:inline-block}
 .track i{width:24px;height:24px;border:2.5px solid var(--ink);border-radius:7px;background:var(--panel);display:grid;place-items:center;margin-top:16px}.track i svg{width:18px;fill:none;stroke:#fff;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
 .track .on{background:#CDEFDD}.track .on i{background:var(--green)}.track .now{background:#FFF3C4;box-shadow:0 0 0 3px var(--gold)}
 .track .gets{background:#F1ECCB}.track .gets.on{background:#CDEFDD}.track .gets.now{background:#FFF3C4}.track .gets .packsvg{height:66px;width:auto;max-width:100%}.track .gets i{position:absolute;right:-6px;bottom:-6px;margin:0}.track .gets b{z-index:1;top:-7px;left:-7px;min-width:26px;padding:0 5px;text-align:center;background:var(--panel);border:2.5px solid var(--ink);border-radius:99px}.track li:last-child{grid-column:span 2}
+/* a card's fact, with what you own in small type under it */
+.fact{font-weight:600;font-size:18px;line-height:1.4;margin:0;text-wrap:pretty}.own{font-size:14px;line-height:1.4;margin:8px 0 0;opacity:.8}
+@media(max-height:760px){.mcard.big .mhold{width:max(190px,min(100%,300px,calc((100dvh - 300px)*.714)))}}
 </style></head><body data-view="packs">
 <header class="wrap top"><img id="logo" alt="Tome Collective"><div class="who"><b>Season <span id="sno"></span></b><small id="sname"></small></div>
 <span class="pill" id="streakpill"></span><a class="icon home" id="home" aria-label="Back to the Tome Collective home page"><svg viewBox="0 0 24 24" width="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 11.500L12 4l8.500 7.500M6 10v9.500h12V10M10 19.500v-5h4v5"/></svg><span>Home</span></a><button class="icon" id="snd" type="button"></button></header>
@@ -745,6 +748,51 @@ const numbers = (no, sb) => `${no}/${CARD_IDS.length} · SB-${sb}`;
 function storySVG(id) { const s = storyById[id.split("-")[0]], pair = s.cities.join(" and "), no = numbers(cardNo(id), s.sb); return fullArt(s.id, s.title, pair, `${s.date}  ·  ${no}`, `${s.title}, ${pair}, ${s.date}, Storybook card ${no}`); }
 const secretSVG = (no = numbers(CARD_IDS.length + 6, SECRET.sb)) => fullArt("tome", SECRET.city, SECRET.line, `Secret card  ·  ${no}`, `${SECRET.city}, secret Storybook card ${no}`);
 
+/* ---------- What a card says when you tap it: one true fact per city, shared by all four rarities, and one for each Storybook card. ----------
+   A new season gets its own set: copy a block, change the key and the lines. A season with no set of its own uses the newest one before it.
+   Every line was checked against a source. The list of sources is in docs/facts-2027-Q1.md. Keep a line under 135 characters so it fits a phone. */
+const FACTS = {
+  "2027-Q1": {
+    atl: "71 streets here have Peachtree in the name. Good luck with the directions.",
+    sfo: "If the Navy had its way, the Golden Gate Bridge might have had black and yellow stripes. Close one.",
+    bos: "America's first subway opened here in 1897. Someone has been holding the doors ever since.",
+    bkn: "In 1884, 21 elephants paraded across the Brooklyn Bridge to show it was safe. Nobody argued with them.",
+    clt: "A boy near here found a 17-pound gold nugget in 1799. His family used it as a doorstop for about three years.",
+    chi: "Chicago made its river run backward in 1900 and first dyed it green in 1962. It's a very patient river.",
+    cle: "One of the first electric traffic lights went up here in 1914. Drivers have been hoping for green ever since.",
+    dal: "Home of the first known convenience store, an ice dock that added milk, bread and eggs in 1927. Nachos came later.",
+    den: "The mile-high spot has been on four different State Capitol steps since 1909. Counting is harder up here.",
+    det: "There's a working salt mine about 1,200 feet under Detroit, with 100 miles of roads. Traffic is better down there.",
+    hou: "When Apollo 11 landed on the Moon, Neil Armstrong radioed Houston. Now that's a long-distance call.",
+    ind: "There's a town here called Santa Claus, where volunteers help answer thousands of letters to Santa every year.",
+    lax: "Ice Age fossils are still being dug out of tar pits here. Some were stuck for 50,000 years, which beats the freeway.",
+    hwd: "The Hollywood Sign went up in 1923 as an ad that was meant to last a year and a half. Nobody told the sign.",
+    mem: "Ducks march through a hotel lobby here at 11 and 5 every day. They're more punctual than most of us.",
+    mia: "Julia Tuttle is known as the only woman to found a major U.S. city. This is the one, and she picked a warm spot.",
+    mke: "The first practical typewriter was built here, QWERTY keys and all. Blame Milwaukee for your typos.",
+    msp: "An 18-year-old invented water skiing here in 1922. He tried barrel staves first. Please don't.",
+    nol: "The St. Charles streetcar line opened in 1835 and is the oldest still running in the country. It's in no hurry.",
+    nyc: "The lions outside the New York Public Library are named Patience and Fortitude. You'll need both on the subway.",
+    okc: "Home of the first parking meters, in 1935. A nickel an hour. Sorry, everyone.",
+    orl: "Lake Eola, right downtown, is really a giant sinkhole. The swans have been fine with it since 1922.",
+    phi: "Until the 1980s, no building here rose above William Penn's hat on City Hall. Nobody ever wrote that rule down.",
+    phx: "Some of the canals here follow paths dug by hand more than 500 years ago. Good directions never go out of style.",
+    pdx: "Mill Ends Park is two feet wide and began as a hole for a light pole. Picnics are one sandwich at a time.",
+    sac: "To beat the floods, Sacramento raised its downtown streets about 10 feet in the 1800s. Talk about leveling up.",
+    sat: "The world's largest cowboy boots stand here, 35 feet tall. The socks must be something.",
+    tor: "Lightning hits the CN Tower about 75 times a year. It has never once called in sick.",
+    slc: "Utah has an official state cooking pot. It's the Dutch oven, since 1997. Dinner is serious business here.",
+    dcx: "There's an I Street and a K Street here, but no J Street. Be careful who you take directions from.",
+    s1a: "The first basketball game, in 1891, used peach baskets, and only one shot went in. Opening nights have picked up since.",
+    s1b: "Mexico City was built on an old lake and is slowly sinking. One monument has needed 14 extra steps to keep up.",
+    s1c: "December comes from the Latin word for ten. It's the twelfth month. Nobody ever fixed the paperwork.",
+    s1d: "In December 1965, two astronauts played \"Jingle Bells\" in space on a harmonica and small bells. No sleigh required.",
+    s1e: "The Eiffel Tower was supposed to come down after 20 years. Being a giant radio antenna saved it. Always have a backup skill.",
+    tome: "\"Tome\" comes from a Greek word for a section of a scroll. In English it first meant one book of a set. You have the whole set.",
+  },
+};
+const factFor = (id, season) => { const k = Object.keys(FACTS).filter(q => q <= season).sort().at(-1); return (k && FACTS[k][id.split("-")[0]]) || ""; };
+
 /* ---------- The page: saving, screens, pack opening, mini game ---------- */
 {
 document.body.insertAdjacentHTML("afterbegin", sharedDefs());
@@ -892,7 +940,7 @@ function drawBinder() {
 }
 function showCard(id) {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], h = id === "tome" ? { n: 1 } : B.cards[id];
-  modal(`<div class="mcard big"><div class="mhold">${AURA(id)}${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p>${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${id === "tome" ? "Secret Storybook card" : RARITY[rarityOf(id)].label}. ${id === "tome" ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
+  modal(`<div class="mcard big"><div class="mhold">${AURA(id)}${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p class="fact">${esc(factFor(id, B.season))}</p><p class="own">${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${id === "tome" ? "Secret Storybook card" : RARITY[rarityOf(id)].label}. ${id === "tome" ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
   const w = document.querySelector(".mcard .front .cwrap") || document.querySelector(".mcard .cwrap"); if (!calm.matches) w.onpointermove = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; w.style.transform = `perspective(900px) rotateY(${(x - .5) * 22}deg) rotateX(${(.5 - y) * 18}deg)`; w.style.setProperty("--fx", x * 100 + "%"); w.style.setProperty("--fy", y * 100 + "%"); };
   w.onpointerleave = () => w.style.transform = "";
 }
