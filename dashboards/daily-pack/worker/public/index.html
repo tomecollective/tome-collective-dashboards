@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Tome daily pack</title>
+<html lang="en"><head><meta charset="utf-8"><title>Playbook and Shot Clock | Tome Collective</title>
 <meta name="claude:search" content="A free daily card pack game by Tome Collective. Open a pack of five city cards each day, collect base, uncommon, rare and legendary cards and five special matchup cards, fill a 120 card binder each season, trade spares for packs, keep a streak and play a hoop game for the weekly leaderboard. Bright striped collectible card game with chunky lettering.">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#2DBE8C">
 <!-- SETTINGS: names, pull rates, streaks, seasons and mini game numbers are all in this first script -->
@@ -149,8 +149,8 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .foot{font-size:14.5px;line-height:1.45;text-align:center;max-width:62ch;margin:6px auto 24px;font-weight:600}
 .tools{border-style:dashed;box-shadow:none;background:#fff;margin-bottom:24px}.tools .row{display:flex;flex-wrap:wrap;gap:12px 10px;margin-top:12px}
 /* nav */
-.nav{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--ink);border-radius:22px;padding:6px;width:min(430px,calc(100% - 20px));box-shadow:0 8px 22px rgba(22,35,43,.35)}
-.tab{position:relative;color:var(--cream);background:none;border:0;border-radius:16px;font-size:15px;padding:7px 4px 9px;min-height:56px;cursor:pointer;display:grid;justify-items:center;gap:3px}
+.nav{position:fixed;z-index:20;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,auto);grid-auto-columns:1fr;gap:4px;background:var(--ink);border-radius:22px;padding:6px;width:min(430px,calc(100% - 20px));box-shadow:0 8px 22px rgba(22,35,43,.35)}
+.tab{position:relative;color:var(--cream);background:none;border:0;border-radius:16px;font-size:14px;padding:7px 2px 9px;white-space:nowrap;min-height:56px;cursor:pointer;display:grid;justify-items:center;gap:3px}
 .tab svg{width:26px;height:26px}.tab[aria-current=page]{background:var(--gold);color:var(--ink)}
 .tab .n{position:absolute;top:2px;right:calc(50% - 26px);background:#F2503B;color:#fff;border:2px solid var(--ink);border-radius:99px;font:600 13px/18px Fredoka,sans-serif;min-width:22px;padding:0 5px}
 /* binder */
@@ -281,7 +281,7 @@ a.btn{text-decoration:none;display:inline-block}
 <section class="view" id="v-wait" hidden><div class="panel waitbox"><h1 id="wtext"></h1><button class="btn" type="button" id="wagain" hidden>Try again</button></div></section>
 <section class="view" id="v-packs">
   <div class="hero">
-    <div class="ttl"><h1 class="title" id="gname"></h1><p class="lead" style="margin-top:14px">Open a free pack every day. Collect all 30 cities in four rarities before the season ends, and watch for the special Storybook cards.</p></div>
+    <div class="ttl"><h1 class="title" id="gname"></h1><p class="lead" style="margin-top:14px">The collecting game. Open a free pack every day and complete the binder each quarter: 30 cities in four rarities, plus special Storybook cards.</p></div>
     <div class="shelf"><button class="pk" id="bigpack" type="button"></button></div>
     <div class="packs" id="slots"></div>
   </div>
@@ -790,7 +790,7 @@ function drawTop() {
   const n = liveStreak(S); $("streakpill").hidden = guest(); $("streakpill").innerHTML = n ? plural(n, "day") + "<i> in a row</i>" : "No streak<i> yet</i>";
   $("snd").setAttribute("aria-label", sound ? "Turn sound off" : "Turn sound on"); $("mute").setAttribute("aria-label", sound ? "Turn sound off" : "Turn sound on"); $("mute").innerHTML = $("snd").innerHTML = `<svg viewBox="0 0 24 24" width="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Z" fill="currentColor"/>${sound ? '<path d="M15.500 9q2 3 0 6M18.500 6.500q4 5.500 0 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`;
   const ready = guest() ? 0 : packsReady(S).length, can = guest() ? 0 : canSwapAny();
-  $("nav").innerHTML = [["packs", "Packs", ready, '<path d="M5 4l1.500 1.200L8 4l1.500 1.200L11 4l1 1 1-1 1.500 1.200L16 4l1.500 1.200L19 4v16H5Z"/><path d="M5 8h14"/><path d="M12 11l1 2.200 2.300.3-1.700 1.600.5 2.300-2.100-1.200-2.100 1.200.5-2.300-1.700-1.600 2.300-.3Z" fill="currentColor" stroke-width="1"/>'], ["binder", "Binder", 0, '<path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5Z"/><path d="M8.500 4v16M12 8.500h4M12 12h4"/>'], ["play", "Play", guest() ? 0 : S.today.round.n ? 0 : 1, '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500v17M6 6q4 6 0 12M18 6q-4 6 0 12"/>'], ["swap", "Swap", can, '<path d="M4 9h14l-3.500-4M20 15H6l3.500 4"/>']]
+  $("nav").innerHTML = [["packs", "Packs", ready, '<path d="M5 4l1.500 1.200L8 4l1.500 1.200L11 4l1 1 1-1 1.500 1.200L16 4l1.500 1.200L19 4v16H5Z"/><path d="M5 8h14"/><path d="M12 11l1 2.200 2.300.3-1.700 1.600.5 2.300-2.100-1.200-2.100 1.200.5-2.300-1.700-1.600 2.300-.3Z" fill="currentColor" stroke-width="1"/>'], ["binder", "Binder", 0, '<path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5Z"/><path d="M8.500 4v16M12 8.500h4M12 12h4"/>'], ["play", CONFIG.GAME, guest() ? 0 : S.today.round.n ? 0 : 1, '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500v17M6 6q4 6 0 12M18 6q-4 6 0 12"/>'], ["swap", "Swap", can, '<path d="M4 9h14l-3.500-4M20 15H6l3.500 4"/>']]
     .map(([k, t, n, d]) => `<button class="tab" type="button" data-go="${k}"${view === k ? ' aria-current="page"' : ""}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round">${d}</svg>${t}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("");
 }
 function drawPacks() {
@@ -965,7 +965,7 @@ function hud() {
 const recap = D => `You made ${plural(D.caught, "basket")}, ${D.top} in a row at best${D.runs ? `, for ${D.runs * HOOP.runPays} bonus points` : ""}${D.boards ? `, and caught ${D.boards} off the rim` : ""}.${D.ot ? ` You earned ${plural(D.ot, "overtime")}.` : ""}`;
 function drawPlay() {
   $("gtitle").textContent = CONFIG.GAME; $("ckey").innerHTML = [ball(0, 0, 20), ball(0, 0, 20, "#FFD23F"), WHISTLE, BRICK, ICE].map((s, i) => `<span><svg viewBox="-24 -24 48 48">${s}</svg>${KEYS[i]}</span>`).join(""); $("rules").innerHTML = RULES.map(t => `<li>${t}</li>`).join("");
-  $("cintro").textContent = guest() ? "Play as many rounds as you like. Log in to add your high score to the leaderboard." : "Play as many rounds as you like. Your first one each day brings a pack, and your best one goes on the leaderboard."; drawBoard(); hud(); if (G.on) return;
+  $("cintro").textContent = guest() ? "The arcade game. Play as many rounds as you like, and log in to add your high score to the leaderboard." : `The arcade game. Play as many rounds as you like. Your first one each day adds a pack to your ${CONFIG.GAME_NAME}, and your best one goes on the leaderboard.`; drawBoard(); hud(); if (G.on) return;
   const D = G.done, best = S.stats.best, how = touch() ? "Slide your thumb on the bar under the court to move the hoop." : "Move the hoop with your mouse or the arrow keys. Press P to pause."; $("cmsg").hidden = false;
   if (guest()) { $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : "Ready to play?"}</h2><p>${D ? recap(D) + (best > D.score ? ` Your high score is ${num(best)}.` : " That's your high score.") : how}</p><div class="row c"><button class="btn" type="button" data-round="1">${D ? "Play again" : "Play"}</button></div>${D ? `<a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a>` : ""}`; return sizeCourt(); }
   const T = S.today.round, line = D ? recap(D) + (D.score && D.score >= best ? " That's your best round yet!" : D.score && D.score >= T.best ? " That's your best today." : ` Your best today is ${num(T.best)}.`) : T.n ? `Your best today is ${num(T.best)}. Think you can beat it?` : how;

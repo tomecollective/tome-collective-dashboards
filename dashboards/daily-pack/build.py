@@ -8,7 +8,7 @@ root = pathlib.Path(__file__).parent; rd = lambda p: (root/p).read_text()
 b64 = lambda p, m: f"data:{m};base64," + base64.b64encode((root/p).read_bytes()).decode()
 fonts = f'@font-face{{font-family:"Titan One";src:url({b64("fonts/f1.woff2","font/woff2")}) format("woff2")}}\n@font-face{{font-family:Fredoka;font-weight:400 700;src:url({b64("fonts/f2.woff2","font/woff2")}) format("woff2")}}\n'
 html = f'''<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Tome daily pack</title>
+<html lang="en"><head><meta charset="utf-8"><title>Playbook and Shot Clock | Tome Collective</title>
 <meta name="claude:search" content="A free daily card pack game by Tome Collective. Open a pack of five city cards each day, collect base, uncommon, rare and legendary cards and five special matchup cards, fill a 120 card binder each season, trade spares for packs, keep a streak and play a hoop game for the weekly leaderboard. Bright striped collectible card game with chunky lettering.">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#2DBE8C">
 <!-- SETTINGS: names, pull rates, streaks, seasons and mini game numbers are all in this first script -->
