@@ -68,8 +68,8 @@ async function fromServer(path, body) { // opening a pack or an exchange: the se
 }
 
 /* ---------- Packs screen ---------- */
-const SLOT = { daily: "One free pack every day", subscriber: "One extra pack, a perk for paid members", hoop: "For playing " + CONFIG.GAME + " today", held: "Five extra cards", rarePack: "One rare card", tale: "One special matchup card" };
-const NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " pack"])), daily: "Daily pack", subscriber: "Premium pack", hoop: CONFIG.GAME + " pack", held: "Bonus pack", rarePack: "Rare pack", tale: "Storybook pack" };
+const SLOT = { daily: "One free pack every day", subscriber: "One extra pack, a perk for paid members", hoop: "For playing " + CONFIG.GAME + " today", held: "Five extra cards", rarePack: "One rare card", legendPack: "One legendary card", tale: "One special matchup card" };
+const PACK_NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " pack"])), daily: "Daily pack", subscriber: "Premium pack", hoop: CONFIG.GAME + " pack", held: "Bonus pack", rarePack: "Rare pack", legendPack: "Legendary pack", tale: "Storybook pack" };
 function untilNext() { const m = Math.ceil(msToNextDay(nowMs()) / 6e4); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + m % 60 + "m"; }
 function drawTop() {
   const s = seasonInfo(S.cur.season); $("sno").textContent = s.no; $("sname").textContent = s.name;
@@ -83,12 +83,12 @@ function drawPacks() {
   const ready = guest() ? [] : packsReady(S), first = ready[0];
   $("gname").textContent = CONFIG.GAME_NAME; $("gname").style.setProperty("--n", Math.max(...CONFIG.GAME_NAME.split(" ").map(w => w.length), 5));
   $("bigpack").innerHTML = packSVG(first || "daily"); $("bigpack").style.opacity = first || guest() ? 1 : .55;
-  $("bigpack").setAttribute("aria-label", first ? "Open your " + NAME[first].toLowerCase() : "No packs left today"); $("bigpack").disabled = !first;
-  $("marks").closest(".panel").hidden = guest(); $("slots").innerHTML = guest() ? LOGIN("Log in to open packs", "Any Tome subscription works, free or paid. You get a pack a day and a binder that follows you to every phone and computer.") + `<div class="pslot">${packSVG("hoop")}<div><b>${CONFIG.GAME}</b><span>Play as many rounds as you like</span></div><button class="btn small plain" type="button" data-go="play">Play</button></div>` : PACKS.filter(k => (k !== "subscriber" || CONFIG.SUBSCRIBER_EXTRA_PACK) && (k !== "held" || S.held) && (k !== "tale" || S.tale) && (k !== "rarePack" || S.rarePack)).map(k => {
+  $("bigpack").setAttribute("aria-label", first ? "Open your " + PACK_NAME[first].toLowerCase() : "No packs left today"); $("bigpack").disabled = !first;
+  $("marks").closest(".panel").hidden = guest(); $("slots").innerHTML = guest() ? LOGIN("Log in to open packs", "Any Tome subscription works, free or paid. You get a pack a day and a binder that follows you to every phone and computer.") + `<div class="pslot">${packSVG("hoop")}<div><b>${CONFIG.GAME}</b><span>Play as many rounds as you like</span></div><button class="btn small plain" type="button" data-go="play">Play</button></div>` : PACKS.filter(k => (k !== "subscriber" || CONFIG.SUBSCRIBER_EXTRA_PACK) && (k !== "held" || S.held) && (k !== "tale" || S.tale) && (k !== "rarePack" || S.rarePack) && (k !== "legendPack" || S.legendPack)).map(k => {
     const done = S.today.opened[k], can = packReady(S, k);
-    const note = done ? "Next one in " + untilNext() : k === "hoop" && !can ? "Play a round, whatever you score" : ["held", "rarePack", "tale"].includes(k) && S[k] > 1 ? `${S[k]} waiting for you` : SLOT[k];
+    const note = done ? "Next one in " + untilNext() : k === "hoop" && !can ? "Play a round, whatever you score" : ["held", "rarePack", "legendPack", "tale"].includes(k) && S[k] > 1 ? `${S[k]} waiting for you` : SLOT[k];
     const btn = can ? `<button class="btn small" type="button" data-open="${k}">Open</button>` : done ? `<span class="pill" style="border-width:2.500px">Opened</span>` : k === "hoop" ? `<button class="btn small plain" type="button" data-go="play">Play</button>` : `<span class="pill" style="border-width:2.500px">Locked</span>`;
-    return `<div class="pslot${done ? " done" : ""}">${packSVG(k)}<div><b>${NAME[k]}</b><span>${note}</span></div>${btn}</div>`; }).join("");
+    return `<div class="pslot${done ? " done" : ""}">${packSVG(k)}<div><b>${PACK_NAME[k]}</b><span>${note}</span></div>${btn}</div>`; }).join("");
   drawGift();
   const K = CONFIG.STREAK, n = liveStreak(S), next = (v, k) => (Math.floor(v / k) + 1) * k;
   $("marks").innerHTML = [["Free bonus pack", n % K.pack, K.pack, `Day ${next(n, K.pack)} in a row`], ["New foil", S.days % K.foil, K.foil, `Day ${next(S.days, K.foil)} in all`], ["Rare pack", n % K.rare, K.rare, `Day ${next(n, K.rare)} in a row`]]
@@ -105,7 +105,7 @@ function drawPacks() {
 
 /* ---------- Gifting packs: only an admin sees this ---------- */
 let desk = null, sure = "", giftTo = 0;
-const giftText = g => [g.packs && plural(g.packs, "bonus pack"), g.tales && plural(g.tales, "Storybook pack")].filter(Boolean).join(" and ");
+const giftText = g => [g.packs && plural(g.packs, "bonus pack"), g.tales && plural(g.tales, "Storybook pack"), g.legends && plural(g.legends, "legendary pack"), g.rares && plural(g.rares, "rare pack")].filter(Boolean).join(" and ");
 function drawGift() { const show = admin && (link === "on" || !CONFIG.ACCOUNTS); $("gift").hidden = !show; if (!show) return;
   if (!$("gpacks").options.length) for (const [k, id, d] of [["packs", "gpacks", 1], ["tales", "gtales", 0]]) $(id).innerHTML = Array.from({ length: GIFT[k] + 1 }, (_, i) => `<option${i === d ? " selected" : ""}>${i}</option>`).join("");
   $("gnote").textContent = "Only you can see this box. " + (link ? desk ? `${plural(desk.n, "reader")} ${desk.n === 1 ? "has" : "have"} a binder.` : "" : "In this preview every gift comes to you, so you can see how it looks to a reader.");
@@ -161,7 +161,7 @@ async function runPack(kind) { const res = await getCards("open", { kind }, () =
 async function runExchange(r, again) { const res = await getCards("swap", { rarity: r }, () => exchange(S, r)); if (res) showPack(res, again); }
 function showPack(res, again) { // again: straight to the card, no wrapper to tear
   const kind = res.kind, one = res.single, need = res.swap && CONFIG.EXCHANGE[kind];
-  const back = cardBack(S.goldBack), o = openOver("", `<div class="dim"></div><div class="glow"></div><div class="stage"><h2 id="ohead">Tear it open</h2><div class="mid" id="omid"><button class="tear" type="button" id="tear" aria-label="Tear open the ${NAME[kind].toLowerCase()}"><span class="t2 packsvg">${packSVG(kind)}</span><span class="t1 packsvg">${packSVG(kind)}</span><span class="cut"></span></button></div>
+  const back = cardBack(S.goldBack), o = openOver("", `<div class="dim"></div><div class="glow"></div><div class="stage"><h2 id="ohead">Tear it open</h2><div class="mid" id="omid"><button class="tear" type="button" id="tear" aria-label="Tear open the ${PACK_NAME[kind].toLowerCase()}"><span class="t2 packsvg">${packSVG(kind)}</span><span class="t1 packsvg">${packSVG(kind)}</span><span class="cut"></span></button></div>
     <div style="display:grid;gap:12px;justify-items:center"><div class="count" id="ocount"${one ? " hidden" : ""}>${res.cards.map(() => "<i></i>").join("")}</div><div class="row c"><button class="btn" type="button" id="onext">Tear it open</button><button class="btn plain small" type="button" id="oskip" hidden style="align-self:center">Show all</button></div></div></div>`);
   const next = $("onext"), head = $("ohead"), mid = $("omid"), tear = $("tear"); let i = -1, step = "tear", busy = false; next.focus({ preventScroll: true });
   let x0 = null, moved = 0; const cut = tear.querySelector(".cut"); // swipe across the top of the pack, or just tap it
@@ -294,8 +294,23 @@ function tick(t) {
   if (R.over) { endPlay(); setTimeout(() => { if (view === "play" && !G.on && !$("over").firstChild) draw(); }, calm.matches ? 0 : 650); } else G.raf = requestAnimationFrame(tick);
 }
 
+$("nform").addEventListener("submit", async e => { e.preventDefault(); const told = t => { $("nsaid").textContent = t; }, who = $("nwho").value.trim(), hold = $("nhold").checked; if (!who) return told("Type the name to reset first.");
+  if (!link) return told("In this preview there's nobody to reset."); const b = await ask("admin", { reset: { who, hold } }); if (!b.desk) return told("That may not have gone through. Try again in a moment."); desk = b.desk; drawGift();
+  if (!b.reset) return told("Nobody with a binder has that name or ID."); $("nform").reset(); told(`${b.reset.from} is now ${b.reset.to}. ${b.reset.hold ? "They can't type a new name." : "They can still type a new name."}`); load(); loadBoard(); });
+
 /* ---------- The weekly leaderboard ---------- */
-let board = null, nick = "";
+let board = null, nick = "", naming = false, typed = "", nameSaid = "";
+const NAME_SAYS = { short: `Use at least ${NAME.min} characters, with two letters or more.`, long: `Use ${NAME.max} characters at most.`, chars: "Use letters, numbers, spaces, hyphens and apostrophes.", digits: "Use four numbers at most.", words: "That name can't be used here. Try another one.", taken: "Someone already has that name. Try another one.", held: "You can't type a name right now, but you can still pick a made-up one.", slow: "That's a lot of tries. Wait a minute, then try again.", busy: "That didn't save. Try again in a moment." };
+/* Everyone starts with a made-up name. They can type their own or get another made-up one. */
+function nameBox() { const me = link ? nick : S.nick || "Dusty Page 4", typeIt = !(link && S.noName);
+  if (!naming || !typeIt) return `<div class="namebox"><p class="note">Others see you as <b>${esc(me)}</b>.</p><button class="btn small plain" type="button" id="${typeIt ? "rename" : "renick"}">${typeIt ? "Change my name" : "Pick another name for me"}</button></div>`;
+  return `<form class="namebox open" id="nameform"><label for="nameto">Your leaderboard name</label><div class="row"><input id="nameto" maxlength="${NAME.max}" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type a nickname" value="${esc(typed)}" aria-describedby="namehint namesaid"><button class="btn small" type="submit">Save</button></div><p class="note" id="namehint">Use a nickname, not your full name. Everyone who plays can see it.</p><p class="note" id="namesaid" role="status"><b>${esc(nameSaid)}</b></p><div class="row"><button class="textbtn" type="button" id="renick">Pick one for me</button><button class="textbtn" type="button" id="noname">Cancel</button></div></form>`; }
+async function setName(name) { const said = t => { nameSaid = t; drawBoard(); if (naming) $("nameto")?.focus({ preventScroll: true }); }; let b;
+  if (name !== undefined) { const t = tidyName(name); if (t.error) return said(NAME_SAYS[t.error]); name = t.name; }
+  if (link) { b = await ask("nick", name === undefined ? {} : { name }); if (b.error === "who") return take(b); if (b.error) return said(NAME_SAYS[b.error] || NAME_SAYS.busy); nick = b.nick; board = b.board; } else { S.nick = name || ["Paperback Hooper 12", "Golden Quill 31", "Cosmic Layup 7"].find(n => n !== S.nick); save(); }
+  naming = false; typed = nameSaid = ""; drawBoard(); toast(`You're ${link ? nick : S.nick} on the leaderboard.`); }
+document.addEventListener("input", e => { if (e.target.id === "nameto") { typed = e.target.value; if (nameSaid) { nameSaid = ""; $("namesaid").textContent = ""; } } });
+document.addEventListener("submit", e => { if (e.target.id === "nameform") { e.preventDefault(); setName(typed); } });
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], dayName = d => DAYS[(new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7];
 /* Made-up players, only for the private preview, so the board has something on it. */
 function sampleBoard(w) { const r = seeded("board" + w.k), A = ["Dusty", "Golden", "Midnight", "Hardcover", "Cosmic", "Velvet", "Thunder", "Marble", "Copper", "Swift"], B = ["Bookworm", "Chapter", "Novel", "Footnote", "Librarian", "Inkwell", "Quill", "Hooper", "Sixth Man", "Layup"], day = daysBetween(w.k, S.today.d), days = day < 0 || day > 6 ? 7 : day + 1, all = [];
@@ -305,17 +320,20 @@ function sampleBoard(w) { const r = seeded("board" + w.k), A = ["Dusty", "Golden
 function settleHere() { if (link || !S.due) return; if (CONFIG.ACCOUNTS) S.due = null; else { const b = sampleBoard(S.due), m = b.mine[0]; settleWeek(S, m ? { place: m.place, of: b.of, score: m.score } : null); } save(); }
 const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th");
 function drawBoard() {
-  const b = CONFIG.ACCOUNTS ? board : sampleBoard(S.week), end = addDays(S.week.k, 6), K = CONFIG.BOARD; let from = 1; const top = K.firstStory ? [{ to: 1, n: K.packs[0].n, s: K.firstStory }, ...K.packs] : K.packs, tiers = top.map(p => { const t = `<li><b>${from === p.to ? nth(p.to) : `${nth(from)} to ${nth(p.to)}`}</b><span>${giftText({ packs: p.n, tales: p.s })}</span></li>`; from = p.to + 1; return t; }).join("");
+  const b = CONFIG.ACCOUNTS ? board : sampleBoard(S.week), end = addDays(S.week.k, 6), K = CONFIG.BOARD; let from = 1; const tiers = K.packs.map(p => { const t = `<li><b>${from === p.to ? nth(p.to) : `${nth(from)} to ${nth(p.to)}`}</b><span>${giftText(p)}</span></li>`; from = p.to + 1; return t; }).join("");
   const row = p => `<li class="${p.me ? "me" : ""}${p.place <= 3 ? " p" + p.place : ""}"><i>${p.place}</i><span>${esc(p.me ? "You" : p.name)}</span><em>${dayName(p.day)}</em><b>${num(p.score)}</b></li>`;
   const mine = guest() ? "" : `<div class="week" aria-label="Your best score each day">${DAYS.map((n, i) => { const d = addDays(S.week.k, i), v = S.week.days[d]; return `<div class="${d === S.today.d ? "now" : ""}${v ? " on" : ""}"><span>${n}</span><b>${v ? num(v) : d < S.today.d ? "&ndash;" : ""}</b></div>`; }).join("")}</div>`;
+  const typing = document.activeElement?.id === "nameto"; // a fresh board keeps what is being typed
   $("board").innerHTML = `<div class="bdtop"><h2>This week's top scores</h2><span class="pill">Ends ${dayName(end) === "Sun" ? "Sunday" : end}</span></div>${mine}<p class="note">Your best score of each day goes on the board, so you can be on it up to seven times a week. ${b?.sample ? "<b>These are sample players for the preview.</b>" : ""}</p>`
-    + (CONFIG.ACCOUNTS && !link ? `<p style="margin-top:12px"><a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a></p>` : link ? `<p class="note">Others see you as <b>${esc(nick)}</b>. <button class="textbtn" type="button" id="renick">Give me another name</button></p>` : "")
+    + (CONFIG.ACCOUNTS && !link ? `<p style="margin-top:12px"><a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a></p>` : nameBox())
     + (b ? b.top.length ? `<ol class="ranks">${b.top.map(row).join("")}${b.mine.length && !b.top.some(p => p.me) ? `<li class="gap" aria-hidden="true"></li>${row(b.mine[0])}` : ""}</ol>` : `<p class="note"><b>Nobody has played yet this week.</b></p>` : `<p class="note">Getting the board.</p>`);
+  if (naming && typing) { const i = $("nameto"); i.focus({ preventScroll: true }); i.setSelectionRange(typed.length, typed.length); }
   $("tiers").innerHTML = tiers + `<li><b>Everyone who plays</b><span>1 pack a day</span></li>`;
 }
 async function loadBoard() { if (!CONFIG.ACCOUNTS) return; let b; if (link) b = await ask("board"); else try { b = await (await fetch("/api/board", { method: "POST" })).json(); } catch {} if (b && b.board) { board = b.board; if (view === "play" && !G.on) drawBoard(); } }
 function weekNews() { const L = S.last; if (!L || L.seen || !L.place) giftNews(); if (!L || L.seen || $("over").firstChild || G.on || (link && link !== "on")) return; L.seen = true; save(); if (link) ask("me", { saw: 1 }); if (!L.place) return;
-  modal(`<div class="mcard"><div class="panel"><h2>You finished ${nth(L.place)}</h2><p><span data-news></span>Your best round last week, ${num(L.score)} points, was ${nth(L.place)} of ${plural(L.of, "score")} on the board. ${L.packs ? `${giftText({ packs: L.packs, tales: L.tale })[0].toUpperCase() + giftText({ packs: L.packs, tales: L.tale }).slice(1)} ${L.packs + (L.tale || 0) > 1 ? "are" : "is"} waiting for you.` : `The top ${CONFIG.BOARD.show} get bonus packs, and a new board has started.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>${L.packs ? "Nice" : "Close"}</button></div></div></div>`); if (L.packs) burst($("over").firstChild, "legendary"); }
+  const got = giftText({ packs: L.packs, tales: L.tale, legends: L.legend, rares: L.rare });
+  modal(`<div class="mcard"><div class="panel"><h2>You finished ${nth(L.place)}</h2><p><span data-news></span>Your best round last week, ${num(L.score)} points, was ${nth(L.place)} of ${plural(L.of, "score")} on the board. ${L.packs ? `${got[0].toUpperCase() + got.slice(1)} ${/ and |^[^1]/.test(got) ? "are" : "is"} waiting for you.` : `The top ${CONFIG.BOARD.show} get bonus packs, and a new board has started.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>${L.packs ? "Nice" : "Close"}</button></div></div></div>`); if (L.packs) burst($("over").firstChild, "legendary"); }
 
 /* The arena. A few early fans in the first quarter, more in the second, a full house in the third, everyone on their feet in the fourth, and jumping in overtime. */
 const FILL = [.15, .5, 1, 1, 1, 1, 1], ROWS = 8, SKINS = ["#F6CFA8", "#E3AC7C", "#C68550", "#94592F", "#643A20"], SHIRTS = ["#FEFFEF", "#FFB515", "#14946D", "#5CC8FF", "#FF7E9D", "#9C8BFF", "#F2673A"], HAIRS = ["#2A1B16", "#4A2D1C", "#8A5A2C", "#D9A441", "#1B1B22", "#9B9B9B"];
@@ -390,12 +408,12 @@ addEventListener("hashchange", route);
 document.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
   if (d.go) goTo(d.go); else if (d.open) runPack(d.open); else if (b.id === "bigpack") { const k = packsReady(S)[0]; k && runPack(k); }
   else if (d.shelf) { shelfAt = +d.shelf; drawBinder(); scrollTo(0, 0); } else if (d.card) showCard(d.card); else if (d.swap) runExchange(d.swap); else if (d.round) startPlay();
-  else if (b.id === "leave") leave(); else if (b.id === "renick") ask("nick").then(b => { if (b.nick) { nick = b.nick; board = b.board; drawBoard(); } }); else if (b.id === "wagain") { link = "wait"; draw(); load(); }
+  else if (b.id === "leave") leave(); else if (b.id === "renick") setName(); else if (b.id === "rename" || b.id === "noname") { naming = b.id === "rename"; typed = nameSaid = ""; drawBoard(); $(naming ? "nameto" : "rename")?.focus({ preventScroll: true }); } else if (b.id === "wagain") { link = "wait"; draw(); load(); }
   else if (b.id === "pause") pauseRound(); else if (b.id === "resume") resumeRound(); else if (b.id === "again") restartRound();
   else if (b.id === "snd" || b.id === "mute") { sound = !sound; S.sound = sound; save(); try { localStorage.setItem("tome_pack_sound", sound ? "1" : "0"); } catch {} drawTop(); beep(TUNE.uncommon); }
   /* TEST TOOLS START */
   else if (d.t) { if (d.t === "sub") S.subscriber = !S.subscriber; if (d.t === "day") { S.offset++; }
-    if (d.t === "week") { let got = 0; for (let i = 0; i < 7; i++) { endRound(S, 40 + Math.floor(Math.random() * 120)); for (const k of ["daily", "subscriber", "hoop", "held", "held", "held", "held", "rarePack", "tale"]) if (openPack(S, k)) got++; S.offset++; sync(); } save(); sync(); draw(); weekNews(); return toast(`Opened ${got} packs over 7 days`); }
+    if (d.t === "week") { let got = 0; for (let i = 0; i < 7; i++) { endRound(S, 40 + Math.floor(Math.random() * 120)); for (const k of ["daily", "subscriber", "hoop", "held", "held", "held", "held", "rarePack", "legendPack", "tale"]) if (openPack(S, k)) got++; S.offset++; sync(); } save(); sync(); draw(); weekNews(); return toast(`Opened ${got} packs over 7 days`); }
     if (d.t === "season") S.offset += daysBetween(S.today.d, seasonEnd(S.cur.season)) + 1;
     if (d.t === "reset") { if (b.textContent !== "Tap again to erase") { b.textContent = "Tap again to erase"; return; } S = freshState(dayKey(Date.now())); toast("Back to an empty binder"); }
     save(); sync(); draw(); weekNews(); if (d.t === "day") toast("It's now " + S.today.d); }

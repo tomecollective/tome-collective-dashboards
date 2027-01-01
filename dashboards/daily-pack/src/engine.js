@@ -17,7 +17,7 @@ function msToNextDay(now) { // finds the next midnight in the game's time zone, 
 }
 const quarterOf = key => { const q = key.slice(0, 4) + "-Q" + Math.ceil(+key.slice(5, 7) / 3); return q < CONFIG.FIRST_SEASON ? CONFIG.FIRST_SEASON : q; };
 const qIndex = q => +q.slice(0, 4) * 4 + +q.slice(6) - 1;
-const seasonInfo = q => ({ key: q, no: qIndex(q) - qIndex(CONFIG.FIRST_SEASON) + 1, name: ["Winter", "Spring", "Summer", "Fall"][+q.slice(6) - 1] + " " + q.slice(0, 4), mood: +q.slice(6) - 1 });
+const seasonInfo = q => ({ key: q, no: qIndex(q) - qIndex(CONFIG.FIRST_SEASON) + 1, name: q.slice(5) + " " + q.slice(0, 4), mood: +q.slice(6) - 1 });
 const seasonEnd = q => { const n = +q.slice(6), y = +q.slice(0, 4); const next = n === 4 ? (y + 1) + "-01-01" : y + "-" + String(n * 3 + 1).padStart(2, "0") + "-01"; return addDays(next, -1); };
 
 const freshBinder = season => ({ season, cards: {}, secret: false });
@@ -46,8 +46,8 @@ function rollTo(S, day) {
   return { changed, newSeason };
 }
 const liveStreak = S => S.streak.last && daysBetween(S.streak.last, S.today.d) <= 1 ? S.streak.n : 0;
-const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "rarePack" && S.rarePack > 0);
-const PACKS = ["daily", "subscriber", "hoop", "held", "rarePack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
+const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
+const PACKS = ["daily", "subscriber", "hoop", "held", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
 
 function rollRarity(rnd) { let x = rnd() * 100; for (const r in CONFIG.RATES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
 const rollCard = (rnd, season) => { let r = rollRarity(rnd); if (r === "story") { const s = storiesOf(season); if (s.length) return s[Math.floor(rnd() * s.length)]; r = "legendary"; } return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
@@ -67,7 +67,8 @@ const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.len
 /* Opens a pack: cards go in the binder at once, so closing the page mid-reveal loses nothing. */
 function openPack(S, kind, rnd = Math.random) {
   if (!packReady(S, kind)) return null;
-  if (kind === "tale" || kind === "rarePack") { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, "rare"), pool = left.length ? left : idsOf("rare"), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // a rare you don't have yet, until you have them all
+  const one = { tale: "story", rarePack: "rare", legendPack: "legendary" }[kind];
+  if (one) { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, one), pool = left.length ? left : idsOf(one), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // a rare or legendary you don't have yet, until you have them all
     return { kind, single: true, rewards: [], cards: [{ id, isNew: give(S, id), foil: false }], full: justFilled(S) }; }
   if (kind === "held") S.held--; else S.today.opened[kind] = true; S.stats.packs++;
   const cards = Array.from({ length: CONFIG.CARDS_PER_PACK }, () => { const id = rollCard(rnd, S.cur.season); return { id, isNew: give(S, id), foil: false }; }); foilRoll(S, cards, rnd);
@@ -86,13 +87,22 @@ function openPack(S, kind, rnd = Math.random) {
 /* Any number of rounds a day. The first one brings the pack, whatever the score, and the best one goes on the board. */
 function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; const up = score > r.best; if (up) r.best = S.week.days[d] = score; S.stats.best = Math.max(S.stats.best, score); return up; }
 const weekBest = w => Math.max(0, ...Object.values(w.days));
-const boardPacks = place => (CONFIG.BOARD.packs.find(p => place && place <= p.to) || { n: 0 }).n;
+const boardPacks = place => { const p = place && CONFIG.BOARD.packs.find(p => place <= p.to) || {}; return { packs: p.packs || 0, tale: p.tales || 0, legend: p.legends || 0, rare: p.rares || 0 }; };
 function settleWeek(S, at) { // at: { place, of, score } for the player's highest place, or null
-  const n = at ? boardPacks(at.place) : 0, tale = at && at.place === 1 ? CONFIG.BOARD.firstStory : 0; S.tale += tale; S.last = { k: S.due.k, place: at ? at.place : 0, of: at ? at.of : 0, score: at ? at.score : 0, packs: n, tale, seen: false }; S.held += n; S.due = null;
+  const g = boardPacks(at ? at.place : 0); S.last = { k: S.due.k, place: at ? at.place : 0, of: at ? at.of : 0, score: at ? at.score : 0, ...g, seen: false }; S.due = null;
+  S.held += g.packs; S.tale += g.tale; S.rarePack = (S.rarePack || 0) + g.rare; S.legendPack = (S.legendPack || 0) + g.legend; // binders saved before legendary packs have no count for them
 }
 /* Packs Tome sent as a gift. */
 function giveGift(S, packs, tales) { S.held += packs; S.tale += tales; const g = S.gave && !S.gave.seen ? S.gave : { packs: 0, tales: 0 }; S.gave = { packs: g.packs + packs, tales: g.tales + tales, seen: false }; }
 const GIFT = { packs: 10, tales: 3 }; // the most in one gift
+/* A leaderboard name someone types. The page uses this for quick feedback, and the server checks again and adds the word filter. */
+const NAME = { min: 3, max: 20 };
+function tidyName(raw) {
+  const name = String(raw ?? "").normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim(), n = [...name].length;
+  if (n > NAME.max) return { error: "long" }; if (/[^\p{Script=Latin}0-9 '_-]/u.test(name)) return { error: "chars" }; // no dots, slashes or @, so no links or email addresses
+  if (n < NAME.min || (name.match(/\p{L}/gu) || []).length < 2) return { error: "short" };
+  return (name.match(/\d/g) || []).length > 4 ? { error: "digits" } : { name };
+}
 const idsOf = r => CAST.map(c => c.id + "-" + r);
 const sparesOf = (B, r) => idsOf(r).reduce((s, id) => s + Math.max(0, plainOf(B.cards[id]) - 1), 0);
 const missingOf = (B, r) => idsOf(r).filter(id => !B.cards[id]);

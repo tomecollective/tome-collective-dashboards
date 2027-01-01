@@ -23,8 +23,13 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   with each stretch. A ball that isn't caught cleanly bounces off the rim.
 - **Scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly
   board, so a player has seven scores a week at most and nothing is added up. The page sends the moves, and the
-  Worker replays the round and works out the score itself. Bonus packs go by each player's highest place, once, and
-  first place also gets a Storybook pack (one Storybook card they don't have yet).
+  Worker replays the round and works out the score itself. Packs go by each player's highest place, once: 3 bonus packs
+  and a Storybook pack for 1st, 2 bonus and a legendary for 2nd and 3rd, 1 bonus and a rare for 4th to 10th, and 1 bonus
+  for 11th to 25th. The one-card packs hold a card the player doesn't have yet, until they have them all.
+- **Leaderboard names:** everyone starts with a made-up name and can type their own, 3 to 20 characters. The Worker
+  checks the characters, a word filter (rot13 in `src/api.js`) and that nobody else has it. An admin can reset a name
+  from the Gift packs box and stop that reader from typing another.
+- **Seasons** are stored as `2027-Q1` and shown as `Q1 2027`.
 - **Gifts:** anyone whose subscription id is in the `admins` table sees a Gift packs box and can send packs to one
   player or to everyone with a binder. The table is only changed by hand, and the Worker checks it on every gift.
 - **Home button:** goes to `HOME_URL` in `src/config.js`, the Tome front page.
