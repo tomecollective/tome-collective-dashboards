@@ -9,10 +9,12 @@ let canSave = true, S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch { canSave = false; }
 /* Accounts: the Play button on Tome adds ?sid=<subscription id>. It is remembered on this device and taken out of the address. */
 let sid = "", skew = 0, link = ""; // link: "" this device only, "wait" loading, "on" saved to the account, "off" can't reach it
+const FROM = "tome_from", HAD = "tome_had_binder"; // the friend's link someone came in on, until their binder is made. A device that has opened a binder before isn't someone new.
 if (CONFIG.ACCOUNTS) {
   const u = new URL(location.href), raw = (u.searchParams.get("sid") || "").trim().toLowerCase(), full = raw && !raw.startsWith("sub_") ? "sub_" + raw : raw;
   if (/^sub_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(full)) { sid = full; try { localStorage.setItem("tome_sid", sid); } catch {} } else try { sid = localStorage.getItem("tome_sid") || ""; } catch {}
-  if (u.searchParams.has("sid")) { u.searchParams.delete("sid"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
+  const from = u.searchParams.get("from") || ""; try { if (sid && !localStorage.getItem(FROM)) localStorage.setItem(HAD, "1"); if (/^[0-9A-Za-z]{10}$/.test(from) && !localStorage.getItem(HAD)) localStorage.setItem(FROM, from); } catch {}
+  if (u.searchParams.has("sid") || from) { u.searchParams.delete("sid"); u.searchParams.delete("from"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
   if (sid) link = "wait";
 }
 const nowMs = () => Date.now() + skew + (S?.offset || 0) * 864e5, today = () => dayKey(nowMs());
@@ -55,7 +57,7 @@ function take(b) { // the server's copy is the real one; catches still on their 
 const guest = () => CONFIG.ACCOUNTS && !link; // not logged in: rounds only, no packs and no binder
 async function load() { // on opening the page, on coming back to it, and at midnight
   let g = null; try { g = JSON.parse(localStorage.getItem(GUEST)); } catch {} await sendRound(); if (!sid) return;
-  const b = await ask("me", g ? { guest: g } : {}), ok = take(b); if (ok && g) { try { localStorage.removeItem(GUEST); } catch {} if (b.moved) toast(`Your ${num(b.moved)} points are on the leaderboard.`); }
+  let from = null; try { from = localStorage.getItem(FROM); } catch {} const b = await ask("me", { ...(g && { guest: g }), ...(from && { from }) }), ok = take(b); if (ok) try { localStorage.removeItem(FROM); localStorage.setItem(HAD, "1"); } catch {} if (ok && g) { try { localStorage.removeItem(GUEST); } catch {} if (b.moved) toast(`Your ${num(b.moved)} points are on the leaderboard.`); }
   if (!$("over").firstChild && !G.on) { draw(); weekNews(); }
 }
 const GUEST = "tome_guest_round"; // a guest's best round today, kept so it can count when they log in for the first time
@@ -124,7 +126,7 @@ $("gform").addEventListener("submit", async e => { e.preventDefault(); if (giftT
   giftTo = 1; const b = await ask("admin", { gift: { ...g, rid: sure } }); giftTo = 0; if (b.desk) desk = b.desk;
   if (b.sent) { unsure(); told(`Sent ${giftText(b.sent)} to ${b.sent.to}. They'll see it the next time they open the game.`); drawGift(); load(); } else told(b.desk ? "Nobody with a binder has that name or ID." : "That may not have gone through. Press send again and it will only count once."); });
 function giftNews() { const g = S.gave; if (!g || g.seen || $("over").firstChild || G.on || (link && link !== "on")) return; g.seen = true; save(); if (link) ask("me", { saw: "gift" });
-  modal(`<div class="mcard"><div class="giftart">${g.packs ? packSVG("held") : ""}${g.tales ? packSVG("tale") : ""}</div><div class="panel"><h2>A gift from Tome</h2><p>${giftText(g)[0].toUpperCase() + giftText(g).slice(1)} ${g.packs + g.tales > 1 ? "are" : "is"} waiting for you.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Thanks</button></div></div></div>`); burst($("over").firstChild, "legendary"); }
+  modal(`<div class="mcard"><div class="giftart">${g.packs ? packSVG("held") : ""}${g.tales ? packSVG("tale") : ""}</div><div class="panel"><h2>${g.friends ? "Your friend is in!" : "A gift from Tome"}</h2><p>${g.friends ? "Someone new opened their first pack from your link, so you both get a bonus pack. " : ""}${giftText(g)[0].toUpperCase() + giftText(g).slice(1)} ${g.packs + g.tales > 1 ? "are" : "is"} waiting for you.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Thanks</button></div></div></div>`); burst($("over").firstChild, "legendary"); }
 
 /* ---------- Binder ---------- */
 let shelfAt = -1;
@@ -146,7 +148,7 @@ function drawBinder() {
 }
 function showCard(id) {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], h = isSecret(id) ? { n: 1 } : B.cards[id];
-  modal(`<div class="mcard big"><div class="mhold">${AURA(id)}${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p class="fact">${esc(factFor(id, B.season))}</p><p class="own">${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${isSecret(id) ? `${esc(secretById[id.split("-")[0]].cities.join(", ").replace(/, ([^,]+)$/, " and $1"))}. Secret Storybook card` : RARITY[rarityOf(id)].label}. ${isSecret(id) ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
+  modal(`<div class="mcard big"><div class="mhold">${AURA(id)}${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p class="fact">${esc(factFor(id, B.season))}</p><p class="own">${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${isSecret(id) ? `${esc(secretById[id.split("-")[0]].cities.join(", ").replace(/, ([^,]+)$/, " and $1"))}. Secret Storybook card` : RARITY[rarityOf(id)].label}. ${isSecret(id) ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button>${canShare() ? `<button class="btn small plain" type="button" data-share="${id}"${h.f ? ' data-foil="1"' : ""}>Share</button>` : ""}</div></div></div>`);
   const w = document.querySelector(".mcard .front .cwrap") || document.querySelector(".mcard .cwrap"); if (!calm.matches) w.onpointermove = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; w.style.transform = `perspective(900px) rotateY(${(x - .5) * 22}deg) rotateX(${(.5 - y) * 18}deg)`; w.style.setProperty("--fx", x * 100 + "%"); w.style.setProperty("--fy", y * 100 + "%"); };
   w.onpointerleave = () => w.style.transform = "";
 }
@@ -199,8 +201,8 @@ function showPack(res, again) { // again: straight to the card, no wrapper to te
   if (again) { step = "flip"; deal(); }
   let ri = 0;
   function rewardOr() { const w = res.rewards[ri++]; if (!w) return finish(); step = "reward"; const more = ri < res.rewards.length;
-    head.textContent = plural(w.n, "day") + (w.type === "foil" || w.all ? " played" : " in a row"); const tier = { uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[w.type]; o.dataset.r = tier || (w.type === "pack" ? "legendary" : "rare"); o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
-    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `A new foil for your binder: ${esc(cityOf(w.id))}.`] : [`<span class="cwrap">${packSVG(w.type === "pack" ? "held" : w.type)}</span>`, w.type === "pack" ? "A free bonus pack is waiting for you." : `${tier === "uncommon" ? "An" : "A"} ${tier} pack is waiting for you.`];
+    head.textContent = w.type === "friend" ? "You came from a friend" : plural(w.n, "day") + (w.type === "foil" || w.all ? " played" : " in a row"); const tier = { uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[w.type]; o.dataset.r = tier || (w.type === "pack" || w.type === "friend" ? "legendary" : "rare"); o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
+    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `A new foil for your binder: ${esc(cityOf(w.id))}.`] : [`<span class="cwrap">${packSVG(w.type === "pack" || w.type === "friend" ? "held" : w.type)}</span>`, w.type === "friend" ? `You came in on ${esc(w.name)}'s link and opened your first pack, so you both get a bonus pack.` : w.type === "pack" ? "A free bonus pack is waiting for you." : `${tier === "uncommon" ? "An" : "A"} ${tier} pack is waiting for you.`];
     mid.innerHTML = `<div class="reward big">${art}<p class="lead">${txt}</p></div>`; say(txt); next.textContent = more ? "Next" : "Add to binder"; }
   function finish() { const full = res.full; closeOver(); if (!one) scrollTo(0, 0); if (full) fullBinder(); else { const left = packsReady(S).length; toast(left ? plural(left, "pack") + " still to open" : `${ownedCount(S.cur)} of ${CARD_IDS.length} cards in your binder`); } }
 }
@@ -261,9 +263,9 @@ function drawPlay() {
   $("gtitle").textContent = CONFIG.GAME; $("ckey").innerHTML = [ball(0, 0, 20), ball(0, 0, 20, "#FFD23F"), WHISTLE, BRICK, ICE].map((s, i) => `<span><svg viewBox="-24 -24 48 48">${s}</svg>${KEYS[i]}</span>`).join(""); $("rules").innerHTML = RULES.map(t => `<li>${t}</li>`).join("");
   $("cintro").textContent = guest() ? "The arcade game. Play as many rounds as you like, and log in to add your high score to the leaderboard." : `The arcade game. Play as many rounds as you like. Your first one each day adds a pack to your ${CONFIG.GAME_NAME}, and your best one goes on the leaderboard.`; drawBoard(); hud(); if (G.on) return;
   const D = G.done, best = S.stats.best, how = touch() ? "Slide your thumb on the bar under the court to move the hoop." : "Move the hoop with your mouse or the arrow keys. Press P to pause."; $("cmsg").hidden = false;
-  if (guest()) { $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : "Ready to play?"}</h2><p>${D ? recap(D) + (best > D.score ? ` Your high score is ${num(best)}.` : " That's your high score.") : how}</p><div class="row c"><button class="btn" type="button" data-round="1">${D ? "Play again" : "Play"}</button></div>${D ? `<a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a>` : ""}`; return sizeCourt(); }
+  if (guest()) { $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : "Ready to play?"}</h2><p>${D ? recap(D) + (best > D.score ? ` Your high score is ${num(best)}.` : " That's your high score.") : how}</p><div class="row c"><button class="btn" type="button" data-round="1">${D ? "Play again" : "Play"}</button>${shareScore(D)}</div>${D ? `<a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a>` : ""}`; return sizeCourt(); }
   const T = S.today.round, line = D ? recap(D) + (D.score && D.score >= best ? " That's your best round yet!" : D.score && D.score >= T.best ? " That's your best today." : ` Your best today is ${num(T.best)}.`) : T.n ? `Your best today is ${num(T.best)}. Think you can beat it?` : how;
-  $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : T.n ? "Go again?" : "Ready to play?"}</h2><p>${line}</p><div class="row c">${packReady(S, "hoop") ? `<button class="btn" type="button" data-open="hoop">Open your pack</button>` : ""}<button class="btn${packReady(S, "hoop") ? " small plain" : ""}" type="button" data-round="1">${D || T.n ? "Play again" : "Play"}</button></div>`; sizeCourt();
+  $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : T.n ? "Go again?" : "Ready to play?"}</h2><p>${line}</p><div class="row c">${packReady(S, "hoop") ? `<button class="btn" type="button" data-open="hoop">Open your pack</button>` : ""}<button class="btn${packReady(S, "hoop") ? " small plain" : ""}" type="button" data-round="1">${D || T.n ? "Play again" : "Play"}</button>${shareScore(D)}</div>`; sizeCourt();
 }
 let starting = false;
 async function startPlay() {
@@ -409,6 +411,23 @@ addEventListener("keydown", e => { if (!G.on) return; if (/^Arrow(Left|Right)$/.
 document.addEventListener("visibilitychange", () => { G.keys = {}; if (document.hidden) { if (G.on) pauseRound(); } else if (!G.on) { if (link) load(); else if (sync()) draw(); } });
 addEventListener("pagehide", () => { if (G.on && !guest()) { if (link) pend({ seed: G.seed, moves: packMoves(G.M, G.R.t) }); else { endRound(S, G.R.score); save(); } G.on = false; } });
 
+/* ---------- Sharing a score or a card. The server makes the link and draws the picture, so both show what really happened. ---------- */
+const canShare = () => CONFIG.ACCOUNTS && link !== "wait" && link !== "off", shareScore = D => D && D.score && canShare() && (!guest() || /^g\./.test(G.seed)) ? `<button class="btn small plain" type="button" data-share="score">Share</button>` : "";
+let sharing = false;
+async function share(what, foil) {
+  if (sharing) return; sharing = true; document.body.classList.add("busy"); let b = { error: "busy" }; const D = G.done;
+  try {
+    if (guest()) { try { const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guest: { seed: G.seed, moves: packMoves(G.M, G.R.t) } }), signal: AbortSignal.timeout(15000) }); b = await r.json(); } catch {} }
+    else { if (what === "score") await sendRound(); if (what !== "score" || !waiting) b = await ask("share", what === "score" ? { kind: "score" } : { kind: "card", item: what, foil: !!foil }); }
+  } finally { sharing = false; document.body.classList.remove("busy"); }
+  if (!b.code) return toast(b.error === "round" ? "That round can't be shared any more. Play another one." : b.error === "slow" ? "That's a lot of tries. Wait a minute, then try again." : "Can't make a link right now. Try again in a moment.");
+  if (G.on) return; const me = guest() ? "" : nick, url = `${location.origin}/s/${b.code}`, pic = `/s/${b.code}.png`, text = what === "score" ? `I scored ${num(D.score)} on ${CONFIG.GAME}.` : `I ${isSecret(what) ? "earned" : "pulled"} ${cityOf(what)} in ${CONFIG.GAME_NAME}.`, post = "https://x.com/intent/post?" + new URLSearchParams({ text, url });
+  const o = modal(`<div class="mcard share"><div class="panel"><h2>${what === "score" ? "Share your score" : "Share your card"}</h2><div class="pic" aria-busy="true"><img src="${pic}" width="1200" height="600" alt="${esc(text)} The picture people see with your link."></div><div class="row"><a class="btn small" href="${esc(post)}" target="_blank" rel="noopener">Post on X</a>${navigator.share ? `<button class="btn small plain" type="button" id="sendit">Send</button>` : ""}<a class="btn small plain" href="${pic}" download="${what === "score" ? "shot-clock" : "playbook"}-${b.code}.png">Save picture</a><button class="btn small plain" type="button" id="copyit">Copy link</button></div><p class="note" id="shared" role="status"></p><p class="note">${me ? `The link shows your leaderboard name, ${esc(me)}, and nothing else about you.` : "The link doesn't show who you are."}</p>${guest() ? "" : `<p class="note"><b>Bring a friend:</b> when someone new opens their first pack from your link, you both get a bonus pack, once a week.</p>`}<div class="row"><button class="textbtn" type="button" data-close>Close</button></div></div></div>`);
+  const im = o.querySelector(".pic img"), done = () => im.parentNode.removeAttribute("aria-busy"); im.onload = done; im.onerror = () => { done(); im.parentNode.hidden = true; };
+  if ($("sendit")) $("sendit").onclick = () => navigator.share({ title: CONFIG.GAME_NAME, text, url }).catch(() => {});
+  $("copyit").onclick = async () => { try { await navigator.clipboard.writeText(url); $("shared").textContent = "Link copied."; } catch { $("shared").textContent = url; } };
+}
+
 /* ---------- Moving around ---------- */
 const VIEWS = ["packs", "binder", "play", "swap"]; let view = "packs";
 function draw() { document.body.dataset.link = link; if (link === "wait" || link === "off") { $("v-wait").hidden = false; $("nav").innerHTML = ""; for (const v of VIEWS) $("v-" + v).hidden = true; $("wtext").textContent = link === "wait" ? "Getting your binder" : "Can't reach your binder right now"; $("wagain").hidden = link === "wait"; return; } $("v-wait").hidden = true; drawTop(); document.body.dataset.view = view; for (const v of VIEWS) $("v-" + v).hidden = v !== view; ({ packs: drawPacks, binder: drawBinder, play: drawPlay, swap: drawSwap })[view](); }
@@ -420,7 +439,7 @@ function sync() { if (link) { if (link === "on" && today() !== S.today.d) load()
 addEventListener("hashchange", route);
 document.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
   if (d.go) goTo(d.go); else if (d.open) runPack(d.open); else if (b.id === "bigpack") { const k = packsReady(S)[0]; k && runPack(k); }
-  else if (d.shelf) { shelfAt = +d.shelf; drawBinder(); scrollTo(0, 0); } else if (d.card) showCard(d.card); else if (d.swap) runExchange(d.swap); else if (d.round) startPlay();
+  else if (d.shelf) { shelfAt = +d.shelf; drawBinder(); scrollTo(0, 0); } else if (d.card) showCard(d.card); else if (d.swap) runExchange(d.swap); else if (d.round) startPlay(); else if (d.share) share(d.share, d.foil);
   else if (b.id === "leave") leave(); else if (b.id === "renick") setName(); else if (b.id === "namehere") { naming = true; typed = nameSaid = ""; goTo("play"); setTimeout(() => { $("nameto")?.focus({ preventScroll: true }); $("nameform")?.scrollIntoView({ block: "center" }); }, 80); } else if (b.id === "rename" || b.id === "noname") { naming = b.id === "rename"; typed = nameSaid = ""; drawBoard(); $(naming ? "nameto" : "rename")?.focus({ preventScroll: true }); } else if (b.id === "wagain") { link = "wait"; draw(); load(); }
   else if (b.id === "pause") pauseRound(); else if (b.id === "resume") resumeRound(); else if (b.id === "again") restartRound();
   else if (b.id === "snd" || b.id === "mute") { sound = !sound; S.sound = sound; save(); try { localStorage.setItem("tome_pack_sound", sound ? "1" : "0"); } catch {} drawTop(); beep(TUNE.uncommon); }

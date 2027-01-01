@@ -27,6 +27,9 @@ const CONFIG = {
   BOARD: { show: 25, packs: [{ to: 1, packs: 3, tales: 1 }, { to: 3, packs: 2, legends: 1 }, { to: 10, packs: 1, rares: 1 }, { to: 25, packs: 1 }] },
   // High scores from before this day don't count. Shot Clock went from 15-second quarters to 10 the night before.
   SCORES_FROM: "2027-01-01",
+  // Sharing a score or a card (live site only). The link's page is /s/<code> and its preview is a picture drawn in src/share.js. Nothing is given for sharing or posting.
+  // friend: bonus packs for both players when someone new opens a first pack from a reader's link. Each reader gets it once a week at most.
+  SHARE: { friend: 1 },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",

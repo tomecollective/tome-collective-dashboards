@@ -33,6 +33,9 @@ const CONFIG = {
   BOARD: { show: 25, packs: [{ to: 1, packs: 3, tales: 1 }, { to: 3, packs: 2, legends: 1 }, { to: 10, packs: 1, rares: 1 }, { to: 25, packs: 1 }] },
   // High scores from before this day don't count. Shot Clock went from 15-second quarters to 10 the night before.
   SCORES_FROM: "2027-01-01",
+  // Sharing a score or a card (live site only). The link's page is /s/<code> and its preview is a picture drawn in src/share.js. Nothing is given for sharing or posting.
+  // friend: bonus packs for both players when someone new opens a first pack from a reader's link. Each reader gets it once a week at most.
+  SHARE: { friend: 1 },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: true,             // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
@@ -300,6 +303,8 @@ a.btn{text-decoration:none;display:inline-block}
 /* a card's fact, with what you own in small type under it */
 .fact{font-weight:600;font-size:18px;line-height:1.4;margin:0;text-wrap:pretty}.own{font-size:14px;line-height:1.4;margin:8px 0 0;opacity:.8}
 @media(max-height:760px){.mcard.big .mhold{width:max(190px,min(100%,300px,calc((100dvh - 300px)*.714)))}}
+.mcard.share{max-width:520px}.share .pic{margin:12px 0 14px;border:3px solid var(--ink);border-radius:14px;overflow:hidden;background:#0a1512;aspect-ratio:2}.share .pic img{display:block;width:100%;height:100%}.share .pic[aria-busy]{animation:picwait 1.1s ease-in-out infinite alternate}@keyframes picwait{to{background:#1d3a30}}@media (prefers-reduced-motion:reduce){.share .pic[aria-busy]{animation:none}}.share .note{margin-top:10px}.share .note:empty{display:none}.share .row+.row,.share .note+.row{margin-top:12px}.share a.btn{display:inline-grid;place-items:center}
+@media (max-width:360px){.court .msg{gap:8px;padding:8px}.court .msg h2{font-size:23px}.court .msg p{font-size:15px;line-height:1.3;margin:0}.court .msg .row{gap:8px 10px}.court .msg .btn{font-size:16px;padding:10px 14px 12px}}
 </style></head><body data-view="packs">
 <header class="wrap top"><img id="logo" alt="Tome Collective"><div class="who"><b>Season <span id="sno"></span></b><small id="sname"></small></div>
 <span class="pill" id="streakpill"></span><a class="icon home" id="home" aria-label="Back to the Tome Collective home page"><svg viewBox="0 0 24 24" width="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 11.500L12 4l8.500 7.500M6 10v9.500h12V10M10 19.500v-5h4v5"/></svg><span>Home</span></a><button class="icon" id="snd" type="button"></button></header>
@@ -443,7 +448,7 @@ function settleWeek(S, at) { // at: { place, of, score } for the player's highes
   S.held += g.packs; S.tale += g.tale; S.rarePack = (S.rarePack || 0) + g.rare; S.legendPack = (S.legendPack || 0) + g.legend; // binders saved before legendary packs have no count for them
 }
 /* Packs Tome sent as a gift. */
-function giveGift(S, packs, tales) { S.held += packs; S.tale += tales; const g = S.gave && !S.gave.seen ? S.gave : { packs: 0, tales: 0 }; S.gave = { packs: g.packs + packs, tales: g.tales + tales, seen: false }; }
+function giveGift(S, packs, tales, friends = 0) { S.held += packs; S.tale += tales; const g = S.gave && !S.gave.seen ? S.gave : { packs: 0, tales: 0 }; S.gave = { packs: g.packs + packs, tales: g.tales + tales, seen: false }; if (friends || g.friends) S.gave.friends = (g.friends || 0) + friends; } // friends: how many of them came from someone opening a first pack on this reader's link
 const GIFT = { packs: 10, tales: 3 }; // the most in one gift
 /* A leaderboard name someone types. The page uses this for quick feedback, and the server checks again and adds the word filter. */
 const NAME = { min: 3, max: 20 };
@@ -566,7 +571,7 @@ const DRAW = {
   phi: p => limb("M100 168V182", p.d, 8) + E(100, 184, 13, 11, p.d) + R(28, 16, 144, 26, 8, p.d) + L("M44 29H72M86 24H112M130 31H152", INK, 2.500) + R(84, 38, 32, 20, 5, p.a)
     + P("M58 74 Q62 54 100 54 Q138 54 142 74 Q146 128 170 152 Q178 170 160 172 H40 Q22 170 30 152 Q54 128 58 74Z", p.a) + shine("M71 76 Q75 66 85 66 Q80 104 66 132 Q61 134 61 128 Q70 100 71 76Z") + shade("M124 57 Q140 62 142 74 Q146 128 170 152 Q176 168 160 172 H130 Q134 116 124 57Z")
     + L("M62 84 Q100 94 142 84M38 150 Q100 166 162 150", INK, 4) + L("M112 172 L104 152 L114 138 L103 122 L111 106", INK, 6),
-  tor: p => limb("M84 134 L70 154 L82 176 H98", p.d, 13) + P("M4 78 Q30 112 66 98 Q96 84 118 96 L134 74 Q130 38 160 34 Q194 36 196 56 L194 62 L164 70 Q156 88 150 110 Q140 142 108 146 Q66 150 40 128 Q14 112 4 78Z", p.a) + P("M160 66 L192 72 Q190 82 176 84 Q160 84 154 78Z", p.a) + `<path d="M162 66 L193 62 L190 73 L160 72Z" fill="#fff"/>` + L("M160 70 L166 74 L171 68 L176 75 L181 67 L186 74 L192 66", INK, 3)
+  tor: p => limb("M84 134 L70 154 L82 176 H98", p.a[0] === "#" ? p.d : p.a, 13) + (p.a[0] === "#" ? "" : `<path d="M84 134 L70 154 L82 176 H98" fill="none" stroke="${INK}" stroke-opacity=".3" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>`) + P("M4 78 Q30 112 66 98 Q96 84 118 96 L134 74 Q130 38 160 34 Q194 36 196 56 L194 62 L164 70 Q156 88 150 110 Q140 142 108 146 Q66 150 40 128 Q14 112 4 78Z", p.a) + P("M160 66 L192 72 Q190 82 176 84 Q160 84 154 78Z", p.a) + `<path d="M162 66 L193 62 L190 73 L160 72Z" fill="#fff"/>` + L("M160 70 L166 74 L171 68 L176 75 L181 67 L186 74 L192 66", INK, 3)
     + `<path d="M150 108 Q138 138 108 141 Q80 144 58 132 Q92 130 118 116 Q138 104 142 84 Q152 90 150 108Z" fill="${p.b}"/>` + L("M44 104 L50 120M62 101 L68 118M82 95 L86 112M102 94 L106 108M26 100 L34 114", p.c, 7) + L("M4 78 Q30 112 66 98 Q96 84 118 96 L134 74 Q130 38 160 34", INK, 5) + E(158, 50, 6.500, 7.500, "#FFE04A", 3.500) + E(160, 50, 2, 5, INK, 0) + L("M148 40 L166 44", INK, 4.500) + E(186, 50, 2.500, 2, INK, 0)
     + limb("M138 112 L158 122 L152 136", p.a, 7) + L("M150 138 L144 146M154 138 L158 146", INK, 4) + limb("M104 134 Q124 144 112 158 L122 178 H138", p.a, 13) + L("M134 184 L144 182M124 184 L130 185", "#fff", 4),
   chi: p => L("M22 92 Q-6 74 6 50", INK, 10) + L("M22 92 Q-6 74 6 50", p.a, 4) + P("M4 54 Q-6 38 8 28 Q20 40 14 54Z", p.d) + [["M52 126 L36 148 L44 172", 1], ["M124 132 L140 152 L128 172", 1]].map(([d]) => { const e = d.match(/([\d.]+) ([\d.]+)$/); return limb(d, mix(p.a, "#000000", .22), 14) + P(`M${+e[1] - 11} ${+e[2] - 2} h22 l3 14 h-28Z`, p.d); }).join("")
@@ -882,10 +887,12 @@ let canSave = true, S;
 try { S = JSON.parse(localStorage.getItem(KEY)); } catch { canSave = false; }
 /* Accounts: the Play button on Tome adds ?sid=<subscription id>. It is remembered on this device and taken out of the address. */
 let sid = "", skew = 0, link = ""; // link: "" this device only, "wait" loading, "on" saved to the account, "off" can't reach it
+const FROM = "tome_from", HAD = "tome_had_binder"; // the friend's link someone came in on, until their binder is made. A device that has opened a binder before isn't someone new.
 if (CONFIG.ACCOUNTS) {
   const u = new URL(location.href), raw = (u.searchParams.get("sid") || "").trim().toLowerCase(), full = raw && !raw.startsWith("sub_") ? "sub_" + raw : raw;
   if (/^sub_[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(full)) { sid = full; try { localStorage.setItem("tome_sid", sid); } catch {} } else try { sid = localStorage.getItem("tome_sid") || ""; } catch {}
-  if (u.searchParams.has("sid")) { u.searchParams.delete("sid"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
+  const from = u.searchParams.get("from") || ""; try { if (sid && !localStorage.getItem(FROM)) localStorage.setItem(HAD, "1"); if (/^[0-9A-Za-z]{10}$/.test(from) && !localStorage.getItem(HAD)) localStorage.setItem(FROM, from); } catch {}
+  if (u.searchParams.has("sid") || from) { u.searchParams.delete("sid"); u.searchParams.delete("from"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
   if (sid) link = "wait";
 }
 const nowMs = () => Date.now() + skew + (S?.offset || 0) * 864e5, today = () => dayKey(nowMs());
@@ -928,7 +935,7 @@ function take(b) { // the server's copy is the real one; catches still on their 
 const guest = () => CONFIG.ACCOUNTS && !link; // not logged in: rounds only, no packs and no binder
 async function load() { // on opening the page, on coming back to it, and at midnight
   let g = null; try { g = JSON.parse(localStorage.getItem(GUEST)); } catch {} await sendRound(); if (!sid) return;
-  const b = await ask("me", g ? { guest: g } : {}), ok = take(b); if (ok && g) { try { localStorage.removeItem(GUEST); } catch {} if (b.moved) toast(`Your ${num(b.moved)} points are on the leaderboard.`); }
+  let from = null; try { from = localStorage.getItem(FROM); } catch {} const b = await ask("me", { ...(g && { guest: g }), ...(from && { from }) }), ok = take(b); if (ok) try { localStorage.removeItem(FROM); localStorage.setItem(HAD, "1"); } catch {} if (ok && g) { try { localStorage.removeItem(GUEST); } catch {} if (b.moved) toast(`Your ${num(b.moved)} points are on the leaderboard.`); }
   if (!$("over").firstChild && !G.on) { draw(); weekNews(); }
 }
 const GUEST = "tome_guest_round"; // a guest's best round today, kept so it can count when they log in for the first time
@@ -997,7 +1004,7 @@ $("gform").addEventListener("submit", async e => { e.preventDefault(); if (giftT
   giftTo = 1; const b = await ask("admin", { gift: { ...g, rid: sure } }); giftTo = 0; if (b.desk) desk = b.desk;
   if (b.sent) { unsure(); told(`Sent ${giftText(b.sent)} to ${b.sent.to}. They'll see it the next time they open the game.`); drawGift(); load(); } else told(b.desk ? "Nobody with a binder has that name or ID." : "That may not have gone through. Press send again and it will only count once."); });
 function giftNews() { const g = S.gave; if (!g || g.seen || $("over").firstChild || G.on || (link && link !== "on")) return; g.seen = true; save(); if (link) ask("me", { saw: "gift" });
-  modal(`<div class="mcard"><div class="giftart">${g.packs ? packSVG("held") : ""}${g.tales ? packSVG("tale") : ""}</div><div class="panel"><h2>A gift from Tome</h2><p>${giftText(g)[0].toUpperCase() + giftText(g).slice(1)} ${g.packs + g.tales > 1 ? "are" : "is"} waiting for you.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Thanks</button></div></div></div>`); burst($("over").firstChild, "legendary"); }
+  modal(`<div class="mcard"><div class="giftart">${g.packs ? packSVG("held") : ""}${g.tales ? packSVG("tale") : ""}</div><div class="panel"><h2>${g.friends ? "Your friend is in!" : "A gift from Tome"}</h2><p>${g.friends ? "Someone new opened their first pack from your link, so you both get a bonus pack. " : ""}${giftText(g)[0].toUpperCase() + giftText(g).slice(1)} ${g.packs + g.tales > 1 ? "are" : "is"} waiting for you.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Thanks</button></div></div></div>`); burst($("over").firstChild, "legendary"); }
 
 /* ---------- Binder ---------- */
 let shelfAt = -1;
@@ -1019,7 +1026,7 @@ function drawBinder() {
 }
 function showCard(id) {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], h = isSecret(id) ? { n: 1 } : B.cards[id];
-  modal(`<div class="mcard big"><div class="mhold">${AURA(id)}${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p class="fact">${esc(factFor(id, B.season))}</p><p class="own">${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${isSecret(id) ? `${esc(secretById[id.split("-")[0]].cities.join(", ").replace(/, ([^,]+)$/, " and $1"))}. Secret Storybook card` : RARITY[rarityOf(id)].label}. ${isSecret(id) ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
+  modal(`<div class="mcard big"><div class="mhold">${AURA(id)}${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p class="fact">${esc(factFor(id, B.season))}</p><p class="own">${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${isSecret(id) ? `${esc(secretById[id.split("-")[0]].cities.join(", ").replace(/, ([^,]+)$/, " and $1"))}. Secret Storybook card` : RARITY[rarityOf(id)].label}. ${isSecret(id) ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button>${canShare() ? `<button class="btn small plain" type="button" data-share="${id}"${h.f ? ' data-foil="1"' : ""}>Share</button>` : ""}</div></div></div>`);
   const w = document.querySelector(".mcard .front .cwrap") || document.querySelector(".mcard .cwrap"); if (!calm.matches) w.onpointermove = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; w.style.transform = `perspective(900px) rotateY(${(x - .5) * 22}deg) rotateX(${(.5 - y) * 18}deg)`; w.style.setProperty("--fx", x * 100 + "%"); w.style.setProperty("--fy", y * 100 + "%"); };
   w.onpointerleave = () => w.style.transform = "";
 }
@@ -1072,8 +1079,8 @@ function showPack(res, again) { // again: straight to the card, no wrapper to te
   if (again) { step = "flip"; deal(); }
   let ri = 0;
   function rewardOr() { const w = res.rewards[ri++]; if (!w) return finish(); step = "reward"; const more = ri < res.rewards.length;
-    head.textContent = plural(w.n, "day") + (w.type === "foil" || w.all ? " played" : " in a row"); const tier = { uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[w.type]; o.dataset.r = tier || (w.type === "pack" ? "legendary" : "rare"); o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
-    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `A new foil for your binder: ${esc(cityOf(w.id))}.`] : [`<span class="cwrap">${packSVG(w.type === "pack" ? "held" : w.type)}</span>`, w.type === "pack" ? "A free bonus pack is waiting for you." : `${tier === "uncommon" ? "An" : "A"} ${tier} pack is waiting for you.`];
+    head.textContent = w.type === "friend" ? "You came from a friend" : plural(w.n, "day") + (w.type === "foil" || w.all ? " played" : " in a row"); const tier = { uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[w.type]; o.dataset.r = tier || (w.type === "pack" || w.type === "friend" ? "legendary" : "rare"); o.dataset.shown = 1; burst(mid, "legendary"); beep(TUNE.legendary);
+    const [art, txt] = w.type === "foil" ? [cardHTML(w.id, 1), `A new foil for your binder: ${esc(cityOf(w.id))}.`] : [`<span class="cwrap">${packSVG(w.type === "pack" || w.type === "friend" ? "held" : w.type)}</span>`, w.type === "friend" ? `You came in on ${esc(w.name)}'s link and opened your first pack, so you both get a bonus pack.` : w.type === "pack" ? "A free bonus pack is waiting for you." : `${tier === "uncommon" ? "An" : "A"} ${tier} pack is waiting for you.`];
     mid.innerHTML = `<div class="reward big">${art}<p class="lead">${txt}</p></div>`; say(txt); next.textContent = more ? "Next" : "Add to binder"; }
   function finish() { const full = res.full; closeOver(); if (!one) scrollTo(0, 0); if (full) fullBinder(); else { const left = packsReady(S).length; toast(left ? plural(left, "pack") + " still to open" : `${ownedCount(S.cur)} of ${CARD_IDS.length} cards in your binder`); } }
 }
@@ -1134,9 +1141,9 @@ function drawPlay() {
   $("gtitle").textContent = CONFIG.GAME; $("ckey").innerHTML = [ball(0, 0, 20), ball(0, 0, 20, "#FFD23F"), WHISTLE, BRICK, ICE].map((s, i) => `<span><svg viewBox="-24 -24 48 48">${s}</svg>${KEYS[i]}</span>`).join(""); $("rules").innerHTML = RULES.map(t => `<li>${t}</li>`).join("");
   $("cintro").textContent = guest() ? "The arcade game. Play as many rounds as you like, and log in to add your high score to the leaderboard." : `The arcade game. Play as many rounds as you like. Your first one each day adds a pack to your ${CONFIG.GAME_NAME}, and your best one goes on the leaderboard.`; drawBoard(); hud(); if (G.on) return;
   const D = G.done, best = S.stats.best, how = touch() ? "Slide your thumb on the bar under the court to move the hoop." : "Move the hoop with your mouse or the arrow keys. Press P to pause."; $("cmsg").hidden = false;
-  if (guest()) { $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : "Ready to play?"}</h2><p>${D ? recap(D) + (best > D.score ? ` Your high score is ${num(best)}.` : " That's your high score.") : how}</p><div class="row c"><button class="btn" type="button" data-round="1">${D ? "Play again" : "Play"}</button></div>${D ? `<a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a>` : ""}`; return sizeCourt(); }
+  if (guest()) { $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : "Ready to play?"}</h2><p>${D ? recap(D) + (best > D.score ? ` Your high score is ${num(best)}.` : " That's your high score.") : how}</p><div class="row c"><button class="btn" type="button" data-round="1">${D ? "Play again" : "Play"}</button>${shareScore(D)}</div>${D ? `<a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a>` : ""}`; return sizeCourt(); }
   const T = S.today.round, line = D ? recap(D) + (D.score && D.score >= best ? " That's your best round yet!" : D.score && D.score >= T.best ? " That's your best today." : ` Your best today is ${num(T.best)}.`) : T.n ? `Your best today is ${num(T.best)}. Think you can beat it?` : how;
-  $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : T.n ? "Go again?" : "Ready to play?"}</h2><p>${line}</p><div class="row c">${packReady(S, "hoop") ? `<button class="btn" type="button" data-open="hoop">Open your pack</button>` : ""}<button class="btn${packReady(S, "hoop") ? " small plain" : ""}" type="button" data-round="1">${D || T.n ? "Play again" : "Play"}</button></div>`; sizeCourt();
+  $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : T.n ? "Go again?" : "Ready to play?"}</h2><p>${line}</p><div class="row c">${packReady(S, "hoop") ? `<button class="btn" type="button" data-open="hoop">Open your pack</button>` : ""}<button class="btn${packReady(S, "hoop") ? " small plain" : ""}" type="button" data-round="1">${D || T.n ? "Play again" : "Play"}</button>${shareScore(D)}</div>`; sizeCourt();
 }
 let starting = false;
 async function startPlay() {
@@ -1282,6 +1289,23 @@ addEventListener("keydown", e => { if (!G.on) return; if (/^Arrow(Left|Right)$/.
 document.addEventListener("visibilitychange", () => { G.keys = {}; if (document.hidden) { if (G.on) pauseRound(); } else if (!G.on) { if (link) load(); else if (sync()) draw(); } });
 addEventListener("pagehide", () => { if (G.on && !guest()) { if (link) pend({ seed: G.seed, moves: packMoves(G.M, G.R.t) }); else { endRound(S, G.R.score); save(); } G.on = false; } });
 
+/* ---------- Sharing a score or a card. The server makes the link and draws the picture, so both show what really happened. ---------- */
+const canShare = () => CONFIG.ACCOUNTS && link !== "wait" && link !== "off", shareScore = D => D && D.score && canShare() && (!guest() || /^g\./.test(G.seed)) ? `<button class="btn small plain" type="button" data-share="score">Share</button>` : "";
+let sharing = false;
+async function share(what, foil) {
+  if (sharing) return; sharing = true; document.body.classList.add("busy"); let b = { error: "busy" }; const D = G.done;
+  try {
+    if (guest()) { try { const r = await fetch("/api/share", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ guest: { seed: G.seed, moves: packMoves(G.M, G.R.t) } }), signal: AbortSignal.timeout(15000) }); b = await r.json(); } catch {} }
+    else { if (what === "score") await sendRound(); if (what !== "score" || !waiting) b = await ask("share", what === "score" ? { kind: "score" } : { kind: "card", item: what, foil: !!foil }); }
+  } finally { sharing = false; document.body.classList.remove("busy"); }
+  if (!b.code) return toast(b.error === "round" ? "That round can't be shared any more. Play another one." : b.error === "slow" ? "That's a lot of tries. Wait a minute, then try again." : "Can't make a link right now. Try again in a moment.");
+  if (G.on) return; const me = guest() ? "" : nick, url = `${location.origin}/s/${b.code}`, pic = `/s/${b.code}.png`, text = what === "score" ? `I scored ${num(D.score)} on ${CONFIG.GAME}.` : `I ${isSecret(what) ? "earned" : "pulled"} ${cityOf(what)} in ${CONFIG.GAME_NAME}.`, post = "https://x.com/intent/post?" + new URLSearchParams({ text, url });
+  const o = modal(`<div class="mcard share"><div class="panel"><h2>${what === "score" ? "Share your score" : "Share your card"}</h2><div class="pic" aria-busy="true"><img src="${pic}" width="1200" height="600" alt="${esc(text)} The picture people see with your link."></div><div class="row"><a class="btn small" href="${esc(post)}" target="_blank" rel="noopener">Post on X</a>${navigator.share ? `<button class="btn small plain" type="button" id="sendit">Send</button>` : ""}<a class="btn small plain" href="${pic}" download="${what === "score" ? "shot-clock" : "playbook"}-${b.code}.png">Save picture</a><button class="btn small plain" type="button" id="copyit">Copy link</button></div><p class="note" id="shared" role="status"></p><p class="note">${me ? `The link shows your leaderboard name, ${esc(me)}, and nothing else about you.` : "The link doesn't show who you are."}</p>${guest() ? "" : `<p class="note"><b>Bring a friend:</b> when someone new opens their first pack from your link, you both get a bonus pack, once a week.</p>`}<div class="row"><button class="textbtn" type="button" data-close>Close</button></div></div></div>`);
+  const im = o.querySelector(".pic img"), done = () => im.parentNode.removeAttribute("aria-busy"); im.onload = done; im.onerror = () => { done(); im.parentNode.hidden = true; };
+  if ($("sendit")) $("sendit").onclick = () => navigator.share({ title: CONFIG.GAME_NAME, text, url }).catch(() => {});
+  $("copyit").onclick = async () => { try { await navigator.clipboard.writeText(url); $("shared").textContent = "Link copied."; } catch { $("shared").textContent = url; } };
+}
+
 /* ---------- Moving around ---------- */
 const VIEWS = ["packs", "binder", "play", "swap"]; let view = "packs";
 function draw() { document.body.dataset.link = link; if (link === "wait" || link === "off") { $("v-wait").hidden = false; $("nav").innerHTML = ""; for (const v of VIEWS) $("v-" + v).hidden = true; $("wtext").textContent = link === "wait" ? "Getting your binder" : "Can't reach your binder right now"; $("wagain").hidden = link === "wait"; return; } $("v-wait").hidden = true; drawTop(); document.body.dataset.view = view; for (const v of VIEWS) $("v-" + v).hidden = v !== view; ({ packs: drawPacks, binder: drawBinder, play: drawPlay, swap: drawSwap })[view](); }
@@ -1293,7 +1317,7 @@ function sync() { if (link) { if (link === "on" && today() !== S.today.d) load()
 addEventListener("hashchange", route);
 document.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
   if (d.go) goTo(d.go); else if (d.open) runPack(d.open); else if (b.id === "bigpack") { const k = packsReady(S)[0]; k && runPack(k); }
-  else if (d.shelf) { shelfAt = +d.shelf; drawBinder(); scrollTo(0, 0); } else if (d.card) showCard(d.card); else if (d.swap) runExchange(d.swap); else if (d.round) startPlay();
+  else if (d.shelf) { shelfAt = +d.shelf; drawBinder(); scrollTo(0, 0); } else if (d.card) showCard(d.card); else if (d.swap) runExchange(d.swap); else if (d.round) startPlay(); else if (d.share) share(d.share, d.foil);
   else if (b.id === "leave") leave(); else if (b.id === "renick") setName(); else if (b.id === "namehere") { naming = true; typed = nameSaid = ""; goTo("play"); setTimeout(() => { $("nameto")?.focus({ preventScroll: true }); $("nameform")?.scrollIntoView({ block: "center" }); }, 80); } else if (b.id === "rename" || b.id === "noname") { naming = b.id === "rename"; typed = nameSaid = ""; drawBoard(); $(naming ? "nameto" : "rename")?.focus({ preventScroll: true }); } else if (b.id === "wagain") { link = "wait"; draw(); load(); }
   else if (b.id === "pause") pauseRound(); else if (b.id === "resume") resumeRound(); else if (b.id === "again") restartRound();
   else if (b.id === "snd" || b.id === "mute") { sound = !sound; S.sound = sound; save(); try { localStorage.setItem("tome_pack_sound", sound ? "1" : "0"); } catch {} drawTop(); beep(TUNE.uncommon); }

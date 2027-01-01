@@ -184,3 +184,5 @@ a.btn{text-decoration:none;display:inline-block}
 /* a card's fact, with what you own in small type under it */
 .fact{font-weight:600;font-size:18px;line-height:1.4;margin:0;text-wrap:pretty}.own{font-size:14px;line-height:1.4;margin:8px 0 0;opacity:.8}
 @media(max-height:760px){.mcard.big .mhold{width:max(190px,min(100%,300px,calc((100dvh - 300px)*.714)))}}
+.mcard.share{max-width:520px}.share .pic{margin:12px 0 14px;border:3px solid var(--ink);border-radius:14px;overflow:hidden;background:#0a1512;aspect-ratio:2}.share .pic img{display:block;width:100%;height:100%}.share .pic[aria-busy]{animation:picwait 1.1s ease-in-out infinite alternate}@keyframes picwait{to{background:#1d3a30}}@media (prefers-reduced-motion:reduce){.share .pic[aria-busy]{animation:none}}.share .note{margin-top:10px}.share .note:empty{display:none}.share .row+.row,.share .note+.row{margin-top:12px}.share a.btn{display:inline-grid;place-items:center}
+@media (max-width:360px){.court .msg{gap:8px;padding:8px}.court .msg h2{font-size:23px}.court .msg p{font-size:15px;line-height:1.3;margin:0}.court .msg .row{gap:8px 10px}.court .msg .btn{font-size:16px;padding:10px 14px 12px}}

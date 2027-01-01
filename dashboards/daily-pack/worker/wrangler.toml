@@ -1,15 +1,15 @@
 name = "tome-daily-pack"
-main = "worker.mjs"
+main = "index.mjs"
 compatibility_date = "2026-08-08"
 
 # The daily pack game: serves the page and keeps one binder per Tome subscription.
-# worker.mjs and public/index.html are built from src/ by `python3 build.py`. Don't edit them by hand.
+# index.mjs adds the share pictures (share/) to worker.mjs. worker.mjs and public/index.html are built from src/ by `python3 build.py`. Don't edit them by hand.
 
 [assets]
 directory = "./public"
 binding = "ASSETS"
 
-# Created Dec 31, 2026, with the tables from migrations/0001_binders.sql.
+# Created Dec 31, 2026, with the tables from migrations/0001_binders.sql. 0002_shares.sql adds the two for sharing.
 [[d1_databases]]
 binding = "DB"
 database_name = "tome-daily-pack"
