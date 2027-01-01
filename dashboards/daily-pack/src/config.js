@@ -12,7 +12,7 @@ const CONFIG = {
   FOIL_IN: ["base", "uncommon"],
   FOIL: 5,
   // Spares of one rarity needed for a one-card pack of the same rarity. The card is random, so it may be another spare.
-  EXCHANGE: { base: 10, uncommon: 5, rare: 2, legendary: 2 },
+  EXCHANGE: { base: 10, uncommon: 6, rare: 4, legendary: 2 },
   // The chance, in percent, that a swap gives a card one rarity up. For legendaries that's a Storybook card you don't have.
   SWAP_UP: 10,
   SUBSCRIBER_EXTRA_PACK: true, // for paid subscribers
