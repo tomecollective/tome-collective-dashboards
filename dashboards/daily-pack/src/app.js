@@ -124,9 +124,13 @@ function giftNews() { const g = S.gave; if (!g || g.seen || $("over").firstChild
 
 /* ---------- Binder ---------- */
 let shelfAt = -1;
+/* The binder carries the reader's leaderboard name, on one line whatever its length. */
+const myName = () => guest() ? "" : link ? nick : S.nick || "", whose = n => n ? `${esc(n)}${/s$/i.test(n) ? "'" : "'s"} binder` : "Your binder";
+function fitTitle() { const h = document.querySelector("#v-binder h1"); if (!h || !h.clientWidth) return; h.style.fontSize = ""; for (let px = parseFloat(getComputedStyle(h).fontSize); h.scrollWidth > h.clientWidth && px > 9; px--) h.style.fontSize = px - 1 + "px"; }
+addEventListener("resize", fitTitle); document.fonts?.ready.then(fitTitle);
 function drawBinder() {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], info = seasonInfo(B.season), own = ownedCount(B), all = CARD_IDS.length, tales = storiesOf(B.season), told = tales.filter(id => B.cards[id]).length;
-  $("v-binder").innerHTML = `<div class="bhead"><h1>${shelfAt < 0 ? "Your binder" : "Season " + info.no + " binder"}</h1>${shelfAt < 0 ? "" : `<div><button class="btn small plain" type="button" data-shelf="-1">Back to this season</button></div>`}
+  $("v-binder").innerHTML = `<div class="bhead"><h1>${shelfAt < 0 ? whose(myName()) : "Season " + info.no + " binder"}</h1>${shelfAt >= 0 ? `<div><button class="btn small plain" type="button" data-shelf="-1">Back to this season</button></div>` : guest() || (link && S.noName) ? "" : `<div><button class="textbtn" type="button" id="namehere">Change my name</button></div>`}
     <div style="font-weight:600">${own === all ? `All ${all} cards. Your ${info.name} binder is full!` : `${own} of ${all} cards, ${info.name}`}</div>${barHTML(own, all)}<div class="foilbar"><span>${foilCount(B)} of ${FOIL_IDS.length} foils</span>${barHTML(foilCount(B), FOIL_IDS.length)}</div></div>${guest() ? LOGIN("Log in to start your binder", "Your cards are saved to your Tome subscription, free or paid.") : ""}
   <section class="book"><div class="sheets">${[CAST.slice(0, CAST.length / 2), CAST.slice(CAST.length / 2)].map(half => `<div class="pockets">${half.flatMap(({ id: c }) => RARITIES.map(r => { const id = c + "-" + r, h = B.cards[id];
     return h ? `<button class="pocket" type="button" data-card="${id}" aria-label="${esc(`${cityOf(id)}, ${RARITY[r].label}. You have ${copies(id, h)}.`)}">${stackHTML(id, h)}${h.n > 1 ? `<span class="x">x${h.n}</span>` : ""}</button>`
@@ -134,7 +138,7 @@ function drawBinder() {
   <section class="book tales"><div class="thead"><h2>Storybook cards</h2><span>${told + (B.secret ? 1 : 0)} of ${tales.length + 1}</span></div><p>Full-art matchups that mark real games. They turn up in about 1 card in ${Math.round(100 / CONFIG.RATES.story)}, and your binder is full without them.</p><div class="tpockets">${tales.map(id => { const h = B.cards[id], t = storyById[id.split("-")[0]];
     return h ? `<button class="pocket" type="button" data-card="${id}" aria-label="${esc(t.title)}, Storybook card">${cardHTML(id)}${h.n > 1 ? `<span class="x">x${h.n}</span>` : ""}</button>` : `<div class="pocket empty"><b class="chunk">?</b><span>${esc(t.title)}</span></div>`; }).join("")}${B.secret ? `<button class="pocket" type="button" data-card="tome" aria-label="${esc(SECRET.city)}, secret Storybook card">${cardHTML("tome")}</button>` : `<div class="pocket empty"><b class="chunk">?</b><span>Secret card</span></div>`}</div></section>
   ${shelfAt < 0 ? `<h2 style="font-size:26px;margin:0 0 12px">Past seasons</h2><div class="old">${S.shelf.map((b, i) => { const q = seasonInfo(b.season); return `<button class="panel oldb" type="button" data-shelf="${i}"><span class="spine" style="--sc:${["#4C9BE8", "#FF9CC2", "#FFB515", "#E8622C"][q.mood]}"></span><span><b class="chunk" style="font-size:19px">Season ${q.no}</b><br>${q.name}, ${ownedCount(b)} of ${all} cards</span></button>`; }).join("") || `<p style="font-weight:600">When this season ends, your binder moves here.</p>`}</div>` : ""}
-  <p class="foot">${B.secret ? "You filled this binder and earned the secret Storybook card." : `Fill all ${all} pockets to earn the secret sixth Storybook card.`}</p>`;
+  <p class="foot">${B.secret ? "You filled this binder and earned the secret Storybook card." : `Fill all ${all} pockets to earn the secret sixth Storybook card.`}</p>`; fitTitle();
 }
 function showCard(id) {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], h = id === "tome" ? { n: 1 } : B.cards[id];
@@ -408,7 +412,7 @@ addEventListener("hashchange", route);
 document.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
   if (d.go) goTo(d.go); else if (d.open) runPack(d.open); else if (b.id === "bigpack") { const k = packsReady(S)[0]; k && runPack(k); }
   else if (d.shelf) { shelfAt = +d.shelf; drawBinder(); scrollTo(0, 0); } else if (d.card) showCard(d.card); else if (d.swap) runExchange(d.swap); else if (d.round) startPlay();
-  else if (b.id === "leave") leave(); else if (b.id === "renick") setName(); else if (b.id === "rename" || b.id === "noname") { naming = b.id === "rename"; typed = nameSaid = ""; drawBoard(); $(naming ? "nameto" : "rename")?.focus({ preventScroll: true }); } else if (b.id === "wagain") { link = "wait"; draw(); load(); }
+  else if (b.id === "leave") leave(); else if (b.id === "renick") setName(); else if (b.id === "namehere") { naming = true; typed = nameSaid = ""; goTo("play"); setTimeout(() => { $("nameto")?.focus({ preventScroll: true }); $("nameform")?.scrollIntoView({ block: "center" }); }, 80); } else if (b.id === "rename" || b.id === "noname") { naming = b.id === "rename"; typed = nameSaid = ""; drawBoard(); $(naming ? "nameto" : "rename")?.focus({ preventScroll: true }); } else if (b.id === "wagain") { link = "wait"; draw(); load(); }
   else if (b.id === "pause") pauseRound(); else if (b.id === "resume") resumeRound(); else if (b.id === "again") restartRound();
   else if (b.id === "snd" || b.id === "mute") { sound = !sound; S.sound = sound; save(); try { localStorage.setItem("tome_pack_sound", sound ? "1" : "0"); } catch {} drawTop(); beep(TUNE.uncommon); }
   /* TEST TOOLS START */
