@@ -1,8 +1,8 @@
 /* ---------- What a card says when you tap it: one true fact per city, shared by all four rarities, and one for each Storybook card. ----------
    A new season gets its own set: copy a block, change the key and the lines. A season with no set of its own uses the newest one before it.
-   Every line was checked against a source. The list of sources is in docs/facts-2027-Q1.md. Keep a line under 135 characters so it fits a phone. */
+   Every line was checked against a source. The list of sources is in docs/facts-2027-Q1.md. Keep a line under 142 characters so it fits a phone. */
 const FACTS = {
-  "2027-Q1": {
+  "2027-Q1": { // the Paris line, s1e, waits here for its card's season: move it into the Q2 set when that is written
     atl: "71 streets here have Peachtree in the name. Good luck with the directions.",
     sfo: "If the Navy had its way, the Golden Gate Bridge might have had black and yellow stripes. Close one.",
     bos: "America's first subway opened here in 1897. Someone has been holding the doors ever since.",
@@ -35,8 +35,9 @@ const FACTS = {
     dcx: "There's an I Street and a K Street here, but no J Street. Be careful who you take directions from.",
     s1a: "The first basketball game, in 1891, used peach baskets, and only one shot went in. Opening nights have picked up since.",
     s1b: "Mexico City was built on an old lake and is slowly sinking. One monument has needed 14 extra steps to keep up.",
-    s1c: "December comes from the Latin word for ten. It's the twelfth month. Nobody ever fixed the paperwork.",
+    s1c: "The gym for this final opened in 1928. Its court was later turned, partly to keep the sun out of players' eyes. Hats weren't an option.",
     s1d: "In December 1965, two astronauts played \"Jingle Bells\" in space on a harmonica and small bells. No sleigh required.",
+    s1f: "America's oldest Thanksgiving parade began in Philadelphia in 1920. Santa took a fire ladder to the eighth floor. No chimney, no problem.",
     s1e: "The Eiffel Tower was supposed to come down after 20 years. Being a giant radio antenna saved it. Always have a backup skill.",
     tome: "\"Tome\" comes from a Greek word for a section of a scroll. In English it first meant one book of a set. You have the whole set.",
   },

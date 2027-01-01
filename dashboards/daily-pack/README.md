@@ -46,7 +46,9 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 ## Changing things
 
 Settings (name, pull rates, exchange, streaks, bonus packs) are in `src/config.js`, the game in `src/round.js`,
-the drawings in `src/art.js` and `src/stories.js`. A new season needs five new Storybook cards. Tapping a card shows a fun fact
+the drawings in `src/art.js` and `src/stories.js`. A new season needs five new Storybook cards and a new
+secret card. Each marks a game played before that season starts. Paris (January 14, 2027) already waits in Q2 2027 as SB-7. A card
+that changes seasons midway goes in `MOVED` in `src/config.js`, so a copy already pulled turns into the card that took its place. Tapping a card shows a fun fact
 from `src/facts.js`, with every source in `docs/facts-2027-Q1.md`. A new season can have its own set; without one it keeps the last. Then:
 
 ```

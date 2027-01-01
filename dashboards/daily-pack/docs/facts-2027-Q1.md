@@ -210,11 +210,13 @@ Mexico City was built on an old lake and is slowly sinking. One monument has nee
 
 - Source: https://www.nasa.gov/missions/nisar/us-indian-space-mission-maps-extreme-subsidence-in-mexico-city/
 
-## Storybook 3, December Final
+## Storybook 3, Cup Final
 
-December comes from the Latin word for ten. It's the twelfth month. Nobody ever fixed the paperwork.
+The gym for this final opened in 1928. Its court was later turned, partly to keep the sun out of players' eyes. Hats weren't an option.
 
-- Source: https://www.merriam-webster.com/dictionary/december
+- Source: https://stories.butler.edu/HinkleFieldhouseHistory (opened 1928; court turned in 1932-33 to add seats and keep the sun out of players' eyes)
+- Source: https://www.nba.com/news/emirates-nba-cup-championship-spurs-celtics-live-updates (the game, its date and its gym)
+- Wording: More seats were the other reason for turning the court, so the line says partly.
 
 ## Storybook 4, Christmas Day
 
@@ -224,11 +226,13 @@ In December 1965, two astronauts played "Jingle Bells" in space on a harmonica a
 - Source: https://airandspace.si.edu/stories/editorial/tom-staffords-jingle-bells-and-wally-schirras-harmonica
 - Wording: First instruments played in space, not first song.
 
-## Storybook 5, Paris
+## Storybook 5, Thanksgiving Eve
 
-The Eiffel Tower was supposed to come down after 20 years. Being a giant radio antenna saved it. Always have a backup skill.
+America's oldest Thanksgiving parade began in Philadelphia in 1920. Santa took a fire ladder to the eighth floor. No chimney, no problem.
 
-- Source: https://www.toureiffel.paris/en/news/130-years/how-did-radio-save-tower
+- Source: https://whyy.org/articles/looking-back-on-the-nations-oldest-thanksgiving-day-parade-at-100 (oldest in the nation)
+- Source: https://billypenn.com/2026/11/05/52-weeks-firsts-thanksgiving-day-parade-gimbels-firstival/ (1920, the ladder and the eighth floor)
+- Source: https://www.espn.com/nba/game/_/gameId/401909317/heat-76ers (the game was played on November 25, 2026)
 
 ## Storybook 6, the secret card
 
@@ -236,3 +240,9 @@ The Eiffel Tower was supposed to come down after 20 years. Being a giant radio a
 
 - Source: https://www.merriam-webster.com/word-of-the-day/tome-2025-01-06
 - Source: https://www.merriam-webster.com/dictionary/tome
+
+## Storybook 7, Paris, held for Q2 2027
+
+The Eiffel Tower was supposed to come down after 20 years. Being a giant radio antenna saved it. Always have a backup skill.
+
+- Source: https://www.toureiffel.paris/en/news/130-years/how-did-radio-save-tower
