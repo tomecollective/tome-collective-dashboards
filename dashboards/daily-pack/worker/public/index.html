@@ -225,6 +225,13 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .hud{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px;align-items:center;font-weight:600;color:var(--cream);padding:0 4px 10px}.hud #cscore{font-size:38px;line-height:1}.hud #cmult{color:var(--ink);padding:2px 10px}.hud #cpage{text-align:right;font:400 27px "Titan One",sans-serif}
 .mute{width:38px;height:38px;border:3px solid var(--ink);border-radius:12px;background:var(--cream);color:var(--ink);padding:0;display:grid;place-items:center;cursor:pointer}.mute svg{width:22px}
 .tally{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}.tally .bar{grid-column:auto;height:16px}
+.pips{display:flex;gap:4px}.pips i{flex:1;height:14px;border-radius:7px;border:2.5px solid var(--ink);background:rgba(254,255,239,.3)}.pips i.on{background:#FF9A4D}.pips.hot i.on{background:var(--gold)}
+#cab{max-width:600px;margin-inline:auto}
+/* the thumb bar, on touch screens only. The knob sits right under the hoop, so the thumb never covers it */
+.rail{display:none}.touch .rail{display:block;position:relative;height:66px;margin:22px 4px 2px;border:4px solid var(--ink);border-radius:20px;background:linear-gradient(#0A5A42,#0A5A42) center/calc(100% - 56px) 8px no-repeat,#FEFFEF;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.knob{position:absolute;left:0;top:50%;width:84px;height:50px;margin:-25px 0 0 -42px;border:4px solid var(--ink);border-radius:17px;background:var(--gold);color:var(--ink);display:grid;place-items:center;will-change:transform;pointer-events:none}.knob svg{width:50px}.rail.held .knob{background:#FFD65C;box-shadow:0 0 0 5px rgba(255,181,21,.4)}
+.touch .court{height:min(50vh,520px)}.touch .tome{scroll-margin-bottom:calc(92px + env(safe-area-inset-bottom))}.touch #v-play .tome::after{display:none}
+@media(max-height:720px){.touch #cintro{display:none}.touch #gtitle{margin-bottom:12px}}
 .key{display:flex;gap:8px 20px;flex-wrap:wrap;justify-content:center;font-weight:600;margin-bottom:24px}.key span{display:inline-flex;align-items:center;gap:7px}.key svg{width:32px;height:32px}
 .playgrid{display:grid;gap:0 26px;grid-template-columns:minmax(0,1fr);margin-bottom:26px}.playgrid #board{align-self:start}.how{margin:0;padding-left:20px;display:grid;gap:8px;font-size:16px}
 .bdtop{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.bdtop h2{margin:0}
@@ -233,6 +240,7 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .ranks .p1{background:#FFD65C}.ranks .p2{background:#D5DEE6}.ranks .p3{background:#F0BE8E}.ranks .me{outline:3px solid var(--ink);outline-offset:-3px;background:#9DF0CB}.ranks .gap{height:3px;padding:0;background:repeating-linear-gradient(90deg,var(--ink) 0 6px,transparent 6px 14px);border-radius:0;margin:4px 12px}
 .week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:4px 0 12px}.week div{border:2.5px solid var(--ink);border-radius:11px;background:#fff;text-align:center;padding:4px 0 5px;min-height:52px}.week span{display:block;font-size:13px;font-weight:600;line-height:1.2}.week b{font:400 17px/1.3 "Titan One",sans-serif}.week .on{background:#9DF0CB}.week .now{box-shadow:0 0 0 3px var(--gold)}
 .tiers{margin:0 0 12px}.tiers li{display:flex;justify-content:space-between;gap:10px;border-bottom:2px solid var(--soft);padding-bottom:5px}.tiers b{font-weight:600}
+@media(min-width:980px){.playgrid{grid-template-columns:minmax(0,560px) minmax(0,1fr)}body:not(.touch) .playgrid .court{height:min(66vh,560px)}.playgrid .ranks{max-height:470px}}
 /* swap */
 .sw{display:grid;grid-template-columns:92px minmax(0,1fr);gap:16px;align-items:center}.swp .packsvg{width:100%}.swb{display:grid;gap:10px}.sw .top2{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.sw h2{margin:0}
 .spares{display:flex;flex-wrap:wrap;gap:5px}.spares i{width:17px;height:24px;border:2.5px solid var(--ink);border-radius:5px;background:#fff}.spares i.on{background:var(--rc)}
@@ -243,7 +251,6 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
   .hero .ttl{grid-area:title;align-self:end}.hero .packs{grid-area:packs;align-self:start}
   .cols{grid-template-columns:repeat(2,minmax(0,1fr))}.cols .wide{grid-column:1/-1}
   .book{padding:22px 24px 26px}.sheets{grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);gap:12px}.rings{display:block;border-radius:12px;background:radial-gradient(circle at 50% 50%,#C9D6DB 0 9px,var(--ink) 9.5px 13px,transparent 13.5px) 0 0/34px 92px,#0A5A42}.pockets{gap:13px 11px}
-  .playgrid{grid-template-columns:minmax(0,560px) minmax(0,1fr)}.playgrid .court{height:min(66vh,560px)}.ranks{max-height:470px}
   .tpockets .pocket{width:calc((100% - 60px)/6)}
   .old{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
@@ -287,8 +294,8 @@ a.btn{text-decoration:none;display:inline-block}
 <section class="view" id="v-binder" hidden></section>
 <section class="view" id="v-play" hidden>
   <h1 id="gtitle"></h1><p class="lead" id="cintro" style="margin:8px 0 14px;max-width:52ch"></p>
-  <div class="playgrid"><div><div class="tome"><div class="hud"><b id="cscore" class="chunk"></b><span id="cmult" class="pill"></span><span id="cpage"></span><button class="mute" type="button" id="mute"></button><div class="tally" id="tally"><div class="bar"><i id="tbar"></i></div><span id="tnote"></span></div></div>
-  <div class="court" id="court"><canvas id="cv" aria-label="Catching game. Move the hoop with your finger, the mouse or the arrow keys."></canvas><div class="msg" id="cmsg"></div></div></div>
+  <div class="playgrid"><div><div class="tome" id="cab"><div class="hud"><b id="cscore" class="chunk"></b><span id="cmult" class="pill"></span><span id="cpage"></span><button class="mute" type="button" id="mute"></button><div class="tally" id="tally"><div class="bar"><i id="tbar"></i></div><span id="tnote"></span><div class="pips" id="pips" aria-hidden="true"></div><span id="snote"></span></div></div>
+  <div class="court" id="court"><canvas id="cv" aria-label="Catching game. Move the hoop with your finger, the mouse or the arrow keys."></canvas><div class="msg" id="cmsg"></div></div><div class="rail" id="rail" aria-hidden="true"><div class="knob" id="knob"><svg viewBox="0 0 60 30"><path d="M17 5L7 15L17 25M43 5L53 15L43 25" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
   <div class="key" id="ckey"></div></div><section class="panel" id="board"></section></div>
   <div class="cols"><section class="panel"><h2>Bonus packs each week</h2><ul class="tiers" id="tiers"></ul><p class="note">They arrive on Monday. A bonus pack holds five cards, and a Storybook pack holds one special matchup card you don't have yet, until you have all five. Your highest place is the one that counts, so it's one finish per player.</p></section><section class="panel"><h2>How a round works</h2><ul class="how" id="rules"></ul></section></div>
 </section>
@@ -416,7 +423,8 @@ function exchange(S, r, rnd = Math.random) { // spares become a one-card pack: a
    so the server can replay a round and check it. No sin or cos here: they can differ between browsers. ---------- */
 const HOOP = { tps: 60, line: .86, speed: 2.6, half: .125, clean: .098, rim: .165, hops: 2, // half: how wide the rim is drawn. Inside "clean" the ball drops in; out to "rim" it bounces, up to "hops" times.
   quarter: 15, quarters: 4, rush: 10, every: 50, more: 10, faster: .88, // every 50 points earns 10 more seconds, and each overtime takes 12 percent off the times below
-   basket: 2, gold: 3, cost: { whistle: 1, brick: 2, ice: 0 }, freeze: 60 };
+   basket: 2, gold: 3, run: 10, runPays: 5, // every 10 balls caught in a row pays 5 more points
+  cost: { whistle: 1, brick: 2, ice: 0 }, freeze: 60 };
 /* The pace of each stretch: ticks to fall, ticks between drops, then the share of whistles, bricks and ice. The fifth one is the last ten seconds, and overtimes speed up from there.
    Everything but gold falls straight down until overtime. From then on things slant and wiggle, more so in each one. */
 const PACE = [[142, 52, .14, 0, 0], [120, 45, .13, .08, 0], [101, 38, .12, .11, .06], [86, 32, .13, .14, .08], [68, 27, .14, .16, .09]];
@@ -427,7 +435,7 @@ const quarterOf4 = R => R.t >= LAST ? 5 : 1 + Math.floor(R.t / (HOOP.quarter * H
 const paceNo = R => R.t >= LAST - HOOP.rush * HOOP.tps ? 4 : quarterOf4(R) - 1;
 const seedNo = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 function dice(R) { R.r = R.r + 0x6D2B79F5 | 0; let t = Math.imul(R.r ^ R.r >>> 15, 1 | R.r); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
-const newRound = seed => ({ r: seedNo(seed) | 0, t: 0, end: LAST, x: .5, cold: 0, items: [], next: 40, mark: HOOP.every, score: 0, ot: 0, streak: 0, top: 0, caught: 0, boards: 0, over: false, ev: [] });
+const newRound = seed => ({ r: seedNo(seed) | 0, t: 0, end: LAST, x: .5, cold: 0, items: [], next: 40, mark: HOOP.every, score: 0, ot: 0, streak: 0, top: 0, runs: 0, caught: 0, boards: 0, over: false, ev: [] });
 const swing = v => { v %= 2; return v < 1 ? 4 * v * (1 - v) : -4 * (v - 1) * (2 - v); };
 const placeOf = (i, t) => { const u = (t - i.t0) / i.T, k = Math.min(u, 1), x = i.sx + (i.lx - i.sx) * k; // u reaches 1 at the rim
   return i.hop ? { u, x, y: HOOP.line - i.h * 4 * u * (1 - u) } : { u, x: x + (i.w ? i.w * swing(k * i.n) : 0), y: -.06 + (HOOP.line + .06) * (u * .6 + u * u * .4) }; };
@@ -449,10 +457,11 @@ function stepRound(R, want) { // one sixtieth of a second
   if (R.over) return R; const q0 = quarterOf4(R) + overtimeNo(R), m = HOOP.speed / HOOP.tps; R.t++; R.ev = [];
   if (R.cold > 0) R.cold--; else R.x += Math.max(-m, Math.min(m, want - R.x)); if (R.t >= R.next && R.t < R.end) drop(R);
   for (const i of R.items) { if (i.done || placeOf(i, R.t).u < 1) continue; const off = i.lx - R.x, d = Math.abs(off);
-    if (!good(i)) { i.done = true; if (d >= HOOP.clean) continue; i.hit = true; const c = Math.min(R.score, HOOP.cost[i.k]); R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true }); continue; }
+    if (!good(i)) { i.done = true; if (d >= HOOP.clean) continue; i.hit = true; const c = Math.min(R.score, HOOP.cost[i.k]), was = R.streak; R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true, was }); continue; }
     if (d >= HOOP.clean && d < HOOP.rim && i.hop < HOOP.hops) { bounce(R, i, off); continue; }
-    i.done = true; if (d >= HOOP.clean) { R.streak = 0; continue; }
+    i.done = true; if (d >= HOOP.clean) { R.ev.push({ k: "miss", x: i.lx, was: R.streak }); R.streak = 0; continue; }
     const pts = i.k === "gold" ? HOOP.gold : HOOP.basket; i.hit = true; R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0 });
+    if (R.streak % HOOP.run === 0) { R.score += HOOP.runPays; R.runs++; R.ev.push({ k: "run", n: R.streak, pts: HOOP.runPays }); }
     if (R.score >= R.mark) { R.mark += HOOP.every; R.ot++; R.end += HOOP.more * HOOP.tps; R.ev.push({ k: "time" }); } }
   R.items = R.items.filter(i => !i.hit && R.t - i.t0 < i.T * 1.3);
   if (R.t >= R.end || R.t >= LONGEST) R.over = true; else if (quarterOf4(R) + overtimeNo(R) !== q0) R.ev.push({ k: "quarter", n: quarterOf4(R) + Math.max(0, overtimeNo(R) - 1) }); else if (R.t === LAST - HOOP.rush * HOOP.tps) R.ev.push({ k: "rush" });
@@ -467,7 +476,7 @@ function replay(seed, text) { // null when the moves make no sense
   const list = m[1] ? m[1].split(",").map(p => p.split(".").map(n => parseInt(n, 36))) : []; let at = 0; for (const p of list) { if (p.length !== 2 || !(p[0] >= 0) || !(p[1] >= 0 && p[1] <= 1000)) return null; p[0] = at += p[0]; }
   const R = newRound(seed); let i = 0, x = .5; while (R.t < end && !R.over) { while (i < list.length && list[i][0] <= R.t) x = list[i++][1] / 1000; stepRound(R, x); } return R;
 }
-const roundSum = R => ({ score: R.score, caught: R.caught, top: R.top, boards: R.boards, ticks: R.t, ot: R.ot });
+const roundSum = R => ({ score: R.score, caught: R.caught, top: R.top, runs: R.runs, boards: R.boards, ticks: R.t, ot: R.ot });
 
 /* ---------- Art. Everything is drawn here in code, on a 200 x 200 grid. ---------- */
 const INK = "#16232B";
@@ -932,21 +941,23 @@ const NET = "M50 84 L66 146M66 86 L78 152M84 88 L92 155M100 88V156M116 88 L108 1
 const SPR = { ball: sprite(ball(0, 0, 20)), gold: sprite(ball(0, 0, 20, "#FFD23F") + spark(-11, -12, 8) + spark(13, 10, 6)), whistle: sprite(WHISTLE), brick: sprite(BRICK), ice: sprite(ICE),
   back: sprite(R(30, 4, 140, 80, 10, "#fff") + R(74, 32, 52, 40, 4, "none") + `<path d="M46 82A54 13 0 0 1 154 82" fill="none" stroke="${INK}" stroke-width="15"/><path d="M46 82A54 13 0 0 1 154 82" fill="none" stroke="#F2673A" stroke-width="7"/>`, "10 0 180 180"),
   rim: sprite(L(NET, INK, 9) + L(NET, "#fff", 4) + `<path d="M46 82A54 13 0 0 0 154 82" fill="none" stroke="${INK}" stroke-width="16" stroke-linecap="round"/><path d="M46 82A54 13 0 0 0 154 82" fill="none" stroke="#F2673A" stroke-width="7.500" stroke-linecap="round"/>`, "10 0 180 180") };
-const RULES = [`Move the hoop under the basketballs. Baskets are ${HOOP.basket} points. Gold balls cut across the court and are ${HOOP.gold}.`, `Get under the middle of the ball. If it catches the rim it bounces, and you can still catch it on the way down.`, `There are ${HOOP.quarters} quarters of ${HOOP.quarter} seconds. Each one is faster, and the last ${HOOP.rush} seconds are faster still.`, `Every ${HOOP.every} points earns ${HOOP.more} seconds of overtime. There's no limit, but each one is faster than the last, and things stop falling straight.`, `Dodge the rest. A whistle costs ${HOOP.cost.whistle} point, a brick costs ${HOOP.cost.brick}, and ice freezes your hoop for a second. Bricks start in the 2nd quarter and ice in the 3rd.`];
+const RULES = [`Move the hoop under the basketballs. Baskets are ${HOOP.basket} points. Gold balls cut across the court and are ${HOOP.gold}.`, `Get under the middle of the ball. If it catches the rim it bounces, and you can still catch it on the way down.`, `There are ${HOOP.quarters} quarters of ${HOOP.quarter} seconds. Each one is faster, and the last ${HOOP.rush} seconds are faster still.`, `Catch ${HOOP.run} balls in a row for ${HOOP.runPays} bonus points, and again at every ${HOOP.run} after that. Missing a ball or catching anything else starts your streak over.`, `Every ${HOOP.every} points earns ${HOOP.more} seconds of overtime. There's no limit, but each one is faster than the last, and things stop falling straight.`, `Dodge the rest. A whistle costs ${HOOP.cost.whistle} point, a brick costs ${HOOP.cost.brick}, and ice freezes your hoop for a second. Bricks start in the 2nd quarter and ice in the 3rd.`];
 const KEYS = [`+${HOOP.basket}`, `+${HOOP.gold}`, `-${HOOP.cost.whistle}`, `-${HOOP.cost.brick}`, "Freeze"];
-const cv = $("cv"), cx = cv.getContext("2d"); function sizeCourt() { const r = $("court").getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = $("court").clientWidth; H = $("court").clientHeight; if (!r.width) return; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); paint(); }
+const cv = $("cv"), cx = cv.getContext("2d"); function sizeCourt() { const r = $("court").getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = $("court").clientWidth; H = $("court").clientHeight; if (!r.width) return; cv.width = W * d; cv.height = H * d; cx.setTransform(d, 0, 0, d, 0, 0); hud(); paint(); }
 const courtRO = new ResizeObserver(sizeCourt); courtRO.observe($("court"));
 const num = n => n.toLocaleString("en-US");
 const otName = n => n > 1 ? nth(n) + " overtime" : "Overtime";
 function hud() {
   const R = G.R || newRound(""), q = quarterOf4(R), n = overtimeNo(R), left = Math.max(0, Math.ceil(((n ? R.end : q * HOOP.quarter * HOOP.tps) - R.t) / HOOP.tps));
   $("cscore").textContent = num(R.score); $("cmult").textContent = n ? (n > 1 ? n : "") + "OT" : "Q" + q; $("cpage").textContent = ":" + String(left).padStart(2, "0"); $("cpage").dataset.low = G.on && paceNo(R) === 4 ? 1 : 0;
-  $("tbar").style.width = (R.score - R.mark + HOOP.every) / HOOP.every * 100 + "%"; $("tnote").textContent = `${num(Math.max(0, R.mark - R.score))} to ${R.ot ? "more " : ""}overtime`; }
-const recap = D => `You made ${plural(D.caught, "basket")}, ${D.top} in a row at best${D.boards ? `, and caught ${D.boards} off the rim` : ""}.${D.ot ? ` You earned ${plural(D.ot, "overtime")}.` : ""}`;
+  $("tbar").style.width = (R.score - R.mark + HOOP.every) / HOOP.every * 100 + "%"; $("tnote").textContent = `${num(Math.max(0, R.mark - R.score))} to ${R.ot ? "more " : ""}overtime`;
+  const on = R.streak && (R.streak % HOOP.run || HOOP.run), p = $("pips"); if (p.dataset.n !== R.streak + "") { p.dataset.n = R.streak; p.innerHTML = Array.from({ length: HOOP.run }, (_, i) => `<i${i < on ? ' class="on"' : ""}></i>`).join(""); p.classList.toggle("hot", R.streak >= HOOP.run); $("snote").textContent = `Streak ${num(R.streak)}`; }
+  $("knob").style.transform = `translateX(${Math.max(42, Math.min(W - 42, (G.on ? G.want : R.x) * W))}px)`; }
+const recap = D => `You made ${plural(D.caught, "basket")}, ${D.top} in a row at best${D.runs ? `, for ${D.runs * HOOP.runPays} bonus points` : ""}${D.boards ? `, and caught ${D.boards} off the rim` : ""}.${D.ot ? ` You earned ${plural(D.ot, "overtime")}.` : ""}`;
 function drawPlay() {
   $("gtitle").textContent = CONFIG.GAME; $("ckey").innerHTML = [ball(0, 0, 20), ball(0, 0, 20, "#FFD23F"), WHISTLE, BRICK, ICE].map((s, i) => `<span><svg viewBox="-24 -24 48 48">${s}</svg>${KEYS[i]}</span>`).join(""); $("rules").innerHTML = RULES.map(t => `<li>${t}</li>`).join("");
   $("cintro").textContent = guest() ? "Play as many rounds as you like. Log in to add your high score to the leaderboard." : "Play as many rounds as you like. Your first one each day brings a pack, and your best one goes on the leaderboard."; drawBoard(); hud(); if (G.on) return;
-  const D = G.done, best = S.stats.best, how = "Slide your finger or mouse to move the hoop. Arrow keys work too."; $("cmsg").hidden = false;
+  const D = G.done, best = S.stats.best, how = touch() ? "Slide your thumb on the bar under the court to move the hoop." : "Move the hoop with your mouse or the arrow keys."; $("cmsg").hidden = false;
   if (guest()) { $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : "Ready to play?"}</h2><p>${D ? recap(D) + (best > D.score ? ` Your high score is ${num(best)}.` : " That's your high score.") : how}</p><div class="row c"><button class="btn" type="button" data-round="1">${D ? "Play again" : "Play"}</button></div>${D ? `<a class="btn small plain" href="${CONFIG.LOGIN_URL}">Log in to add your high score to the leaderboard</a>` : ""}`; return sizeCourt(); }
   const T = S.today.round, line = D ? recap(D) + (D.score && D.score >= best ? " That's your best round yet!" : D.score && D.score >= T.best ? " That's your best today." : ` Your best today is ${num(T.best)}.`) : T.n ? `Your best today is ${num(T.best)}. Think you can beat it?` : how;
   $("cmsg").innerHTML = `<h2>${D ? num(D.score) + " points" : T.n ? "Go again?" : "Ready to play?"}</h2><p>${line}</p><div class="row c">${packReady(S, "hoop") ? `<button class="btn" type="button" data-open="hoop">Open your pack</button>` : ""}<button class="btn${packReady(S, "hoop") ? " small plain" : ""}" type="button" data-round="1">${D || T.n ? "Play again" : "Play"}</button></div>`; sizeCourt();
@@ -959,7 +970,7 @@ async function startPlay() {
     else if (link) { await sendRound(); if (waiting) return; const b = await ask("start"); if (!take(b)) { if (b.error !== "who") toast("Can't reach the leaderboard. Try again in a moment."); return draw(); } if (!b.seed) return draw(); seed = b.seed; }
     else sync();
   } finally { starting = false; }
-  Object.assign(G, { on: true, seed, R: newRound(seed), swish: [], M: newMoves(), want: .5, pops: [], keys: {}, turn: 0, shake: 0, paused: false, done: null, left: 0, slow: 16, cheer: 0, t: performance.now() }); M.n = 0; M.at = 0; $("cmsg").hidden = true; $("court").classList.add("play"); $("court").scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" }); hud(); G.raf = requestAnimationFrame(tick);
+  Object.assign(G, { on: true, seed, R: newRound(seed), swish: [], M: newMoves(), want: .5, pops: [], keys: {}, turn: 0, shake: 0, paused: false, done: null, left: 0, slow: 16, cheer: 0, t: performance.now() }); M.n = 0; M.at = 0; $("cmsg").hidden = true; $("court").classList.add("play"); $(touch() ? "cab" : "court").scrollIntoView({ block: touch() ? "end" : "center", behavior: calm.matches ? "auto" : "smooth" }); hud(); G.raf = requestAnimationFrame(tick);
 }
 function roar(len, vol) { // the crowd: soft filtered noise that swells and fades
   if (!sound || !ac || ac.state !== "running") return; try { const n = ac.sampleRate * len, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0), t = ac.currentTime; for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const o = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); o.buffer = b; f.type = "bandpass"; f.frequency.value = 900; f.Q.value = .6; g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(vol, t + len * .3); g.gain.linearRampToValueAtTime(.0001, t + len); o.connect(f).connect(g).connect(ac.destination); o.start(t); } catch {} }
@@ -976,7 +987,7 @@ async function sendRound() { if (!waiting) { try { const p = JSON.parse(localSto
 function tick(t) {
   if (!G.on) return; const R = G.R; G.slow = G.slow * .95 + Math.min(100, t - G.t) * .05; G.left = Math.min(.1, G.left + (t - G.t) / 1000); G.t = t; if (G.paused) G.left = 0; else music(overtimeNo(R) ? BPM_OT(overtimeNo(R)) : BPM[paceNo(R)], overtimeNo(R));
   while (G.left >= 1 / HOOP.tps && !R.over) { G.left -= 1 / HOOP.tps; if (G.keys.ArrowLeft) G.want -= .0245; if (G.keys.ArrowRight) G.want += .0245; G.want = Math.max(.04, Math.min(.96, G.want)); stepRound(R, noteMove(G.M, R.t, G.want));
-    for (const e of R.ev) { if (e.k === "time") shout("Overtime earned!", `+${HOOP.more} seconds`, TUNE.legendary); else if (e.k === "quarter") shout(e.n > 4 ? otName(e.n - 4) : ["", "", "2nd quarter", "3rd quarter", "4th quarter"][e.n], e.n > 4 ? ["Things get wobbly!", "Even faster!", "Don't panic!", "Hang on!", "How are you still here?"][Math.min(4, e.n - 5)] : "Faster!", [[784, 0, .1], [784, .13, .1], [1047, .26, .25]]); else if (e.k === "rush") shout("Final 10", "Hold on!", [[988, 0, .08], [988, .1, .08], [988, .2, .16]]); else if (e.bad) { G.shake = 1; G.pops.push({ x: e.x, t: e.k === "ice" ? "Frozen" : e.k === "brick" ? `Brick ${e.pts || 0}` : `Foul ${e.pts || 0}`, l: .9, bad: true }); beep(e.k === "ice" ? [[1200, 0, .08], [900, .07, .15]] : [[150, 0, .2]], "square", .07); } else if (e.k === "rim") { G.clank = 1; G.pops.push({ x: e.x, t: "Off the rim!", l: .7, small: true }); beep([[310, 0, .05], [233, .03, .09]], "square", .06); } else { G.cheer = 1; G.swish.push({ k: e.k, d: e.x - R.x, t: 0 }); G.pops.push({ x: e.x, t: (e.back ? "Rebound +" : "+") + e.pts, l: .8, clean: e.back }); beep(e.k === "gold" ? TUNE.rare : [[440 + 40 * Math.min(10, R.streak), 0, .08]], "triangle", .07); } } }
+    for (const e of R.ev) { if (e.k === "time") shout("Overtime earned!", `+${HOOP.more} seconds`, TUNE.legendary); else if (e.k === "quarter") shout(e.n > 4 ? otName(e.n - 4) : ["", "", "2nd quarter", "3rd quarter", "4th quarter"][e.n], e.n > 4 ? ["Things get wobbly!", "Even faster!", "Don't panic!", "Hang on!", "How are you still here?"][Math.min(4, e.n - 5)] : "Faster!", [[784, 0, .1], [784, .13, .1], [1047, .26, .25]]); else if (e.k === "rush") shout("Final 10", "Hold on!", [[988, 0, .08], [988, .1, .08], [988, .2, .16]]); else if (e.bad) { G.shake = 1; G.pops.push({ x: e.x, t: e.k === "ice" ? "Frozen" : e.k === "brick" ? `Brick ${e.pts || 0}` : `Foul ${e.pts || 0}`, l: .9, bad: true }); beep(e.k === "ice" ? [[1200, 0, .08], [900, .07, .15]] : [[150, 0, .2]], "square", .07); } else if (e.k === "miss") { if (e.was >= HOOP.run / 2) G.pops.push({ x: e.x, t: "Streak over", l: .8, small: true }); } else if (e.k === "run") { roar(1.2, .04); G.pops.push({ x: R.x, t: `${e.n} in a row! +${HOOP.runPays}`, l: 1.3, run: true }); beep([[784, 0, .07], [988, .07, .07], [1319, .14, .2]], "square", .06); say(`${e.n} in a row. ${HOOP.runPays} bonus points.`); } else if (e.k === "rim") { G.clank = 1; G.pops.push({ x: e.x, t: "Off the rim!", l: .7, small: true }); beep([[310, 0, .05], [233, .03, .09]], "square", .06); } else { G.cheer = 1; G.swish.push({ k: e.k, d: e.x - R.x, t: 0 }); G.pops.push({ x: e.x, t: (e.back ? "Rebound +" : "+") + e.pts, l: .8, clean: e.back }); beep(e.k === "gold" ? TUNE.rare : [[440 + 40 * Math.min(10, R.streak), 0, .08]], "triangle", .07); } } }
   const dt = 1 / 60; G.pops = G.pops.filter(p => (p.l -= dt) > 0); G.swish = G.swish.filter(p => (p.t += dt * 3.4) < 1); G.turn = Math.max(0, G.turn - dt / 1.3); G.shake = Math.max(0, G.shake - dt * 3); G.clank = Math.max(0, (G.clank || 0) - dt * 4); G.cheer = Math.max(0, (G.cheer || 0) - dt * 1.6); hud(); paint();
   if (R.over) { endPlay(); setTimeout(() => { if (view === "play" && !G.on && !$("over").firstChild) draw(); }, calm.matches ? 0 : 650); } else G.raf = requestAnimationFrame(tick);
 }
@@ -1050,11 +1061,18 @@ function paint() {
   const w = W * HOOP.half * 2 / 108 * 180, x = R.x * W, y = H - w * .5 + w * .1; line = y - w * .5 + w * .455, Y = v => v * line / HOOP.line, a = calm.matches ? 0 : Math.max(-.07, Math.min(.07, (G.want - R.x) * .4)) + (G.clank ? Math.sin(G.clank * 25) * .06 * G.clank : 0);
   put(SPR.back, x, y, w, w, a); for (const i of R.items) if (placeOf(i, R.t).u < 1.02) fall(i, Y); for (const s of G.swish) put(SPR[s.k], x + s.d * W * (1 - s.t) * .6, line + s.t * w * .5, r * (1 - s.t * .25), r * (1 - s.t * .25)); put(SPR.rim, x, y, w, w, a); if (R.cold) { cx.save(); cx.globalAlpha = .55; cx.fillStyle = "#BFEFFF"; cx.strokeStyle = "#fff"; cx.lineWidth = 4; cx.beginPath(); cx.roundRect(x - w * .4, y - w * .48, w * .8, w * .9, 14); cx.fill(); cx.stroke(); cx.restore(); } for (const i of R.items) if (placeOf(i, R.t).u >= 1.02) fall(i, Y);
   cx.textAlign = "center"; cx.lineJoin = "round"; const word = (t, x, y, size, fill) => { cx.font = `${size}px 'Titan One',sans-serif`; cx.lineWidth = size * .27; cx.strokeStyle = INK; cx.fillStyle = fill; cx.strokeText(t, x, y); cx.fillText(t, x, y); };
-  for (const p of G.pops) word(p.t, Math.max(44, Math.min(W - 44, p.x * W)), line - 30 - (.8 - p.l) * 46, p.small ? 18 : p.clean ? 28 : 25, p.bad ? "#FF8A7A" : p.clean ? "#FFFFFF" : "#FFE27A");
+  const fit = (t, x, size) => { cx.font = `${size}px 'Titan One',sans-serif`; const half = cx.measureText(t).width / 2 + 8; return Math.max(half, Math.min(W - half, x)); }; // keeps words inside the court
+  for (const p of G.pops) if (p.run) word(p.t, Math.max(W * .32, Math.min(W * .68, p.x * W)), line - 84 - (1.3 - p.l) * 30, Math.min(34, W * .082), "#FFB515"); else word(p.t, fit(p.t, p.x * W, p.small ? 18 : 28), line - 30 - (.8 - p.l) * 46, p.small ? 18 : p.clean ? 28 : 25, p.bad ? "#FF8A7A" : p.clean ? "#FFFFFF" : "#FFE27A");
   if (G.turn) { word(G.shout[0], W / 2, H * .36, Math.min(62, W * .1), "#FEFFEF"); word(G.shout[1], W / 2, H * .36 + 40, 24, "#FFE27A"); }
   cx.restore(); if (G.paused) { cx.fillStyle = "rgba(22,35,43,.6)"; cx.fillRect(0, 0, W, H); word("Paused", W / 2, H * .45, 44, "#FEFFEF"); word("Tap to carry on", W / 2, H * .45 + 38, 22, "#FFE27A"); }
 }
-const aim = e => { if (!G.on) return; const r = cv.getBoundingClientRect(); G.want = (e.clientX - r.left) / r.width; };
+/* Touch screens get a bar under the court. The hoop goes wherever the thumb is on it, by sliding or tapping. Dragging on the court still works. */
+const touch = () => document.body.classList.contains("touch"); document.body.classList.toggle("touch", matchMedia("(pointer:coarse)").matches);
+const rail = $("rail"), grip = e => { if (G.on && G.held === e.pointerId) { const r = rail.getBoundingClientRect(); G.want = Math.max(.04, Math.min(.96, (e.clientX - r.left - 4) / (r.width - 8))); } };
+rail.addEventListener("pointerdown", e => { G.held = e.pointerId; rail.classList.add("held"); try { rail.setPointerCapture(e.pointerId); } catch {} if (G.on && G.paused) { G.paused = false; G.t = performance.now(); } grip(e); }); rail.addEventListener("pointermove", grip);
+for (const k of ["pointerup", "pointercancel"]) rail.addEventListener(k, e => { if (G.held === e.pointerId) { G.held = null; G.lift = performance.now(); rail.classList.remove("held"); } });
+$("nav").addEventListener("click", e => { if (G.on && (G.held != null || performance.now() - (G.lift || -1e4) < 700)) { e.preventDefault(); e.stopPropagation(); } }, true); // a thumb that slips onto the menu doesn't end the round
+const aim = e => { if (!G.on || G.held != null) return; const r = cv.getBoundingClientRect(); G.want = (e.clientX - r.left) / r.width; };
 $("court").addEventListener("pointermove", aim); $("court").addEventListener("pointerdown", e => { if (G.on && G.paused) { G.paused = false; G.t = performance.now(); } aim(e); });
 addEventListener("keydown", e => { if (G.on && /^Arrow(Left|Right)$/.test(e.key)) { G.keys[e.key] = 1; G.paused = false; e.preventDefault(); } }); addEventListener("keyup", e => { delete G.keys[e.key]; });
 document.addEventListener("visibilitychange", () => { G.keys = {}; if (document.hidden) { if (G.on) { G.paused = true; paint(); } } else if (!G.on) { if (link) load(); else if (sync()) draw(); } });
