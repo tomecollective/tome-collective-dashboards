@@ -89,16 +89,16 @@ CAST.sort((x, y) => x.city < y.city ? -1 : x.city > y.city ? 1 : 0); // the bind
    sb is the card's own SB number. It never starts over: the secret card is SB-6, so the next season runs from SB-7 to SB-12.
    A card marks a game that was played before its season starts. Dates checked January 1, 2027, at nba.com and espn.com. */
 const STORIES = [
-  { id:"s1a", sb:1, season:"2027-Q1", title:"Opening Night",   cities:["New York", "Philadelphia"],     date:"October 20, 2026" },
+  { id:"s1a", sb:1, season:"2027-Q1", title:"Opening Night",   cities:["Philadelphia", "New York"],     date:"October 20, 2026" },
   { id:"s1b", sb:2, season:"2027-Q1", title:"Mexico City",     cities:["Denver", "Indiana"],            date:"November 7, 2026" },
   { id:"s1c", sb:3, season:"2027-Q1", title:"Cup Final",       cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
-  { id:"s1d", sb:4, season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
-  { id:"s1f", sb:5, season:"2027-Q1", title:"Thanksgiving Eve", cities:["Miami", "Philadelphia"],     date:"November 25, 2026" },
+  { id:"s1d", sb:4, season:"2027-Q1", title:"Christmas Day",   cities:["San Antonio", "New York"],      date:"December 25, 2026" },
+  { id:"s1g", sb:5, season:"2027-Q1", title:"Father and Son",  cities:["Philadelphia", "Los Angeles"],  date:"December 25, 2026" },
   /* Q2 2027, the first of five. The other four, SB-8 to SB-11, and a new secret card, SB-12, come before April 1. */
   { id:"s1e", sb:7, season:"2027-Q2", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
 ];
 /* A card that changed seasons after the season began: a copy pulled before the change becomes the card that took its pocket. */
-const MOVED = { "2027-Q1": { "s1e-story": "s1f-story" } };
+const MOVED = { "2027-Q1": { "s1e-story": "s1g-story" } };
 /* The secret sixth Storybook card, earned by filling the binder: a stained glass window of five cities, a different five each season, drawn in src/glass.js.
    A full binder keeps the card of its own season. The other 25 cities follow, five a quarter, through Q2 2028. */
 const SECRETS = [

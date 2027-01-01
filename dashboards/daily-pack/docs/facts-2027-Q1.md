@@ -226,13 +226,14 @@ In December 1965, two astronauts played "Jingle Bells" in space on a harmonica a
 - Source: https://airandspace.si.edu/stories/editorial/tom-staffords-jingle-bells-and-wally-schirras-harmonica
 - Wording: First instruments played in space, not first song.
 
-## Storybook 5, Thanksgiving Eve
+## Storybook 5, Father and Son
 
-America's oldest Thanksgiving parade began in Philadelphia in 1920. Santa took a fire ladder to the eighth floor. No chimney, no problem.
+In 1990, a father and son hit back-to-back home runs for Seattle, a baseball first. The ride home must have been loud.
 
-- Source: https://whyy.org/articles/looking-back-on-the-nations-oldest-thanksgiving-day-parade-at-100 (oldest in the nation)
-- Source: https://billypenn.com/2026/11/05/52-weeks-firsts-thanksgiving-day-parade-gimbels-firstival/ (1920, the ladder and the eighth floor)
-- Source: https://www.espn.com/nba/game/_/gameId/401909317/heat-76ers (the game was played on November 25, 2026)
+- Source: https://www.baseballhall.org/discover-more/stories/inside-pitch/griffeys-hit-back-to-back-home-runs (September 14, 1990, and the first father and son to do it)
+- Source: https://www.mlb.com/news/ken-griffey-jr-and-sr-hit-back-to-back-home-runs
+- Source: https://www.espn.com/nba/recap?gameId=401909099 (the card's game was played on December 25, 2026)
+- Wording: No names, as on the cards. The game was played away from Seattle, so the line says for Seattle.
 
 ## Storybook 6, the secret card, The Atlantic Window
 
@@ -247,3 +248,11 @@ Some red glass gets its color from tiny specks of real gold. The red on this car
 The Eiffel Tower was supposed to come down after 20 years. Being a giant radio antenna saved it. Always have a backup skill.
 
 - Source: https://www.toureiffel.paris/en/news/130-years/how-did-radio-save-tower
+
+## Thanksgiving Eve, held for a later season
+
+America's oldest Thanksgiving parade began in Philadelphia in 1920. Santa took a fire ladder to the eighth floor. No chimney, no problem.
+
+- Source: https://whyy.org/articles/looking-back-on-the-nations-oldest-thanksgiving-day-parade-at-100 (oldest in the nation)
+- Source: https://billypenn.com/2026/11/05/52-weeks-firsts-thanksgiving-day-parade-gimbels-firstival/ (1920, the ladder and the eighth floor)
+- Source: https://www.espn.com/nba/game/_/gameId/401909317/heat-76ers (the game was played on November 25, 2026)

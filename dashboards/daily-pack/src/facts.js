@@ -37,7 +37,7 @@ const FACTS = {
     s1b: "Mexico City was built on an old lake and is slowly sinking. One monument has needed 14 extra steps to keep up.",
     s1c: "The gym for this final opened in 1928. Its court was later turned, partly to keep the sun out of players' eyes. Hats weren't an option.",
     s1d: "In December 1965, two astronauts played \"Jingle Bells\" in space on a harmonica and small bells. No sleigh required.",
-    s1f: "America's oldest Thanksgiving parade began in Philadelphia in 1920. Santa took a fire ladder to the eighth floor. No chimney, no problem.",
+    s1g: "In 1990, a father and son hit back-to-back home runs for Seattle, a baseball first. The ride home must have been loud.",
     s1e: "The Eiffel Tower was supposed to come down after 20 years. Being a giant radio antenna saved it. Always have a backup skill.",
     x1: "Some red glass gets its color from tiny specks of real gold. The red on this card is made of pixels, but it means well.",
   },
