@@ -84,16 +84,17 @@ const CAST = [
 CAST.sort((x, y) => x.city < y.city ? -1 : x.city > y.city ? 1 : 0); // the binder and the card numbers run from A to Z
 /* Five special cards a season: full-art matchups that mark a real game. Facts only: two cities and a date, never who won.
    Each one has its own drawing in src/art.js under the same id. A new season needs five new lines here and five new drawings.
+   sb is the card's own SB number. It never starts over: the secret card is SB-6, so the next season runs from SB-7 to SB-12.
    Schedule checked Dec 31, 2026: nba.com key dates, and Yahoo Sports for January 1. */
 const STORIES = [
-  { id:"s1a", season:"2027-Q1", title:"Opening Night",   cities:["New York", "Philadelphia"],     date:"October 20, 2026" },
-  { id:"s1b", season:"2027-Q1", title:"Mexico City",     cities:["Denver", "Indiana"],            date:"November 7, 2026" },
-  { id:"s1c", season:"2027-Q1", title:"December Final",  cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
-  { id:"s1d", season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
-  { id:"s1e", season:"2027-Q1", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
+  { id:"s1a", sb:1, season:"2027-Q1", title:"Opening Night",   cities:["New York", "Philadelphia"],     date:"October 20, 2026" },
+  { id:"s1b", sb:2, season:"2027-Q1", title:"Mexico City",     cities:["Denver", "Indiana"],            date:"November 7, 2026" },
+  { id:"s1c", sb:3, season:"2027-Q1", title:"December Final",  cities:["San Antonio", "Boston"],        date:"December 11, 2026" },
+  { id:"s1d", sb:4, season:"2027-Q1", title:"Christmas Day",   cities:["Minnesota", "Oklahoma City"],   date:"December 25, 2026" },
+  { id:"s1e", sb:5, season:"2027-Q1", title:"Paris",           cities:["San Antonio", "New Orleans"],  date:"January 14, 2027" },
 ];
 /* The secret sixth Storybook card, earned by filling the binder. */
-const SECRET = { id:"tome", city:"The Whole Story", line:"All 30 cities", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
+const SECRET = { id:"tome", sb:6, city:"The Whole Story", line:"All 30 cities", a:"#0D7959", b:"#FEFFEF", c:"#FFB515", d:"#16232B" };
 /* ---------- Game rules. No drawing here, so the tests can run this file by itself. ---------- */
 const CARD_IDS = CAST.flatMap(c => RARITIES.map(r => c.id + "-" + r));
 const castById = Object.fromEntries(CAST.map(c => [c.id, c]));

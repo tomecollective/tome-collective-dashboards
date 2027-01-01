@@ -49,6 +49,7 @@ function fullArt(scene, title, line, foot, label) { // the frame every Storybook
 <path d="M208 6h24v40l-12-10l-12 10Z" fill="url(#rb)" stroke="${INK}" stroke-width="3.500" stroke-linejoin="round"/>${star(220, 20, 8, "#fff", 2.5)}
 <text x="125" y="299" text-anchor="middle" class="ct out" style="fill:url(#title)" font-size="${fit(title, 172, 28)}">${esc(title)}</text><text x="125" y="315" text-anchor="middle" class="cb line" font-size="12.500">${esc(line)}</text><text x="125" y="328" text-anchor="middle" class="cb line" font-size="10.500">${esc(foot)}</text></svg>`;
 }
-const storyNo = id => cardNo(id) - CARD_IDS.length; // SB-1 to SB-5. Not "121/120", which looks like a final score next to two cities
-function storySVG(id) { const s = storyById[id.split("-")[0]], pair = s.cities.join(" and "); return fullArt(s.id, s.title, pair, `${s.date}  ·  SB-${storyNo(id)}`, `${s.title}, ${pair}, ${s.date}, Storybook card ${storyNo(id)}`); }
-const secretSVG = () => fullArt("tome", SECRET.city, SECRET.line, "Secret card  ·  SB-6", `${SECRET.city}, secret Storybook card`);
+/* Both numbers, like "121/120 · SB-1": the first is its place after this season's 120 cards, the second is its own number across all seasons. */
+const numbers = (no, sb) => `${no}/${CARD_IDS.length} · SB-${sb}`;
+function storySVG(id) { const s = storyById[id.split("-")[0]], pair = s.cities.join(" and "), no = numbers(cardNo(id), s.sb); return fullArt(s.id, s.title, pair, `${s.date}  ·  ${no}`, `${s.title}, ${pair}, ${s.date}, Storybook card ${no}`); }
+const secretSVG = (no = numbers(CARD_IDS.length + 6, SECRET.sb)) => fullArt("tome", SECRET.city, SECRET.line, `Secret card  ·  ${no}`, `${SECRET.city}, secret Storybook card ${no}`);
