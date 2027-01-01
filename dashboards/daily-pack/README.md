@@ -11,7 +11,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   takes it out of the address and sends it as `X-Tome-Sub`; the Worker checks it with tome-proxy
   (`GET /auth/subscription`). A forwarded personal link opens that reader's binder.
 - **Cards:** 30 cities in four rarities, plus five full-art Storybook cards a season that mark real games (two
-  cities and a date, never the result). They are numbered SB-1 to SB-6, because "121/120" next to two cities reads like a score. Only base and uncommon cards have a foil
+  cities and a date, never the result). Each shows two numbers, like "121/120 · SB-1". The SB number (`sb` in `src/config.js`) never starts over, so the next season runs from SB-7 to SB-12. Only base and uncommon cards have a foil
   version, about 1 in 20 of them. Foils are counted separately, sit on top of the regular card in the binder and
   are never spent on exchanges. A swap (10 base, 5 uncommon, 2 rare or 2 legendary
   spares) has a 10% chance of a card one rarity up. For legendaries that's a Storybook card they don't have.
