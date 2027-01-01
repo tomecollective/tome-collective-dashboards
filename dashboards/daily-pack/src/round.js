@@ -1,10 +1,10 @@
 /* ---------- The game: catch basketballs in the hoop, against the clock. Pure rules: the same seed and the same moves always give the same score,
    so the server can replay a round and check it. No sin or cos here: they can differ between browsers. ---------- */
 const HOOP = { tps: 60, line: .86, speed: 2.6, half: .125, clean: .098, rim: .165, hops: 2, // half: how wide the rim is drawn. Inside "clean" the ball drops in; out to "rim" it bounces, up to "hops" times.
-  quarter: 15, quarters: 4, rush: 10, every: 50, more: 10, faster: .88, // every 50 points earns 10 more seconds, and each overtime takes 12 percent off the times below
+  quarter: 10, quarters: 4, rush: 5, every: 50, more: 10, faster: .88, // every 50 points earns 10 more seconds, and each overtime takes 12 percent off the times below
    basket: 2, gold: 3, run: 10, runPays: 5, // every 10 balls caught in a row pays 5 more points
   cost: { whistle: 1, brick: 2, ice: 0 }, freeze: 60 };
-/* The pace of each stretch: ticks to fall, ticks between drops, then the share of whistles, bricks and ice. The fifth one is the last ten seconds, and overtimes speed up from there.
+/* The pace of each stretch: ticks to fall, ticks between drops, then the share of whistles, bricks and ice. The fifth one is the last five seconds, and overtimes speed up from there.
    Everything but gold falls straight down until overtime. From then on things slant and wiggle, more so in each one. */
 const PACE = [[142, 52, .14, 0, 0], [120, 45, .13, .08, 0], [101, 38, .12, .11, .06], [86, 32, .13, .14, .08], [68, 27, .14, .16, .09]];
 const LAST = HOOP.quarter * HOOP.quarters * HOOP.tps; // when the fourth quarter ends
