@@ -22,6 +22,7 @@ const LOGO = "{b64("src/logo.webp","image/webp")}";
 {rd("src/round.js")}
 {rd("src/art.js")}
 {rd("src/stories.js")}
+{rd("src/facts.js")}
 {rd("src/app.js")}</script></body></html>
 '''
 (root/"daily-pack.html").write_text(html); print("preview", len(html)//1024, "KB")
