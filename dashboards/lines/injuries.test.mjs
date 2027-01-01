@@ -1,7 +1,7 @@
 // Offline test for the injury adjustment: `node dashboards/lines/injuries.test.mjs`. No network, no Cloudflare.
 // The first half checks the rule by hand; the second drives the Worker with a stubbed BALLDONTLIE, from box scores to the projection.
 import assert from "node:assert/strict";
-import { playChance, teamAdjustment, addBoxScores, injuryProblem, INJURY } from "./injuries.js";
+import { playChance, teamAdjustment, addBoxScores, injuryProblem, newTeam, INJURY } from "./injuries.js";
 const worker = (await import("./worker.js")).default;
 const test = async (name, fn) => { await fn(); console.log("ok  ", name); };
 const team = (gp, ...p) => ({ gp, dates: ["d1", "d2", "d3"], players: Object.fromEntries(p.map(([name, ppg, g, last = "d3"], i) => [i, { name, gp: g, pts: ppg * g, last }])) });
@@ -30,6 +30,12 @@ await test("an unlisted player who missed the last three games gets no credit fo
 });
 await test("a traded player counts as missing for his old team", () => {
   const a = teamAdjustment(team(30, ["Gone", 20, 30]), {}, (id) => (id === "0" ? "NYK" : null)); assert.equal(a.side, -2); assert.equal(a.players[0].status, "Traded");
+});
+await test("a trade counts before the player's first game for the new team, and an old roster copy doesn't undo it", () => {
+  const totals = { now: { 1: "WAS", 2: "LAC", 3: "DEN" }, teams: { WAS: { players: { 1: {} } }, LAC: { players: { 2: {} } }, DEN: { players: { 2: {}, 3: {} } } } };
+  const left = newTeam(totals, { 1: "GSW", 2: "DEN", 3: "DEN" });
+  assert.equal(left("1", "WAS"), "GSW"); assert.equal(left("2", "DEN"), "LAC"); assert.equal(left("2", "LAC"), null); assert.equal(left("3", "DEN"), null);
+  assert.equal(newTeam(totals, undefined)("1", "WAS"), null);
 });
 await test("one team never moves more than five points", () => {
   const a = teamAdjustment(team(30, ["A", 28, 30], ["B", 24, 30], ["C", 20, 30]), out(0, 1, 2)); assert.equal(a.side, -INJURY.cap); assert.equal(a.uncapped, -7.2); assert.equal(a.capped, true); assert.equal(a.total, -2.5);
@@ -63,6 +69,7 @@ globalThis.fetch = async (url) => {
   const u = new URL(url), reply = (data, status = 200) => new Response(JSON.stringify({ data, meta: {} }), { status });
   if (u.hostname !== "api.balldontlie.io") return new Response("offline", { status: 500 });
   if (u.pathname.endsWith("/player_injuries")) return net.injuries === 500 ? reply([], 500) : reply(net.injuries);
+  if (u.pathname.endsWith("/players/active")) return net.roster ? reply(Array.from({ length: 400 }, (_, i) => ({ id: 1000 + i, team: T.DEN })).concat(net.roster)) : reply([], 500);
   if (u.pathname.endsWith("/stats")) { net.statCalls++; const d = u.searchParams.get("dates[]"); return reply(d === net.noBox ? [] : box(d)); }
   if (u.pathname.endsWith("/games")) return reply(u.searchParams.get("start_date") ? finals.filter((g) => g.date <= u.searchParams.get("end_date")) : [tonight]);
   throw new Error(`unexpected ${url}`);
@@ -96,6 +103,18 @@ await test("shadow: the published number and tier stay, and the adjusted ones si
 await test("on: the number moves by the players printed beside it", async () => {
   reset(); const e = env("on"); await fill(e); const g = await proj(e);
   assert.equal(g.projected_spread_home, +(base.projected_spread_home + 2).toFixed(1)); assert.equal(g.inputs.injuries_home, -2); assert.equal(g.injuries.applied, true); assert.equal(g.lean.side_tier, "STRONG");
+});
+await test("traded today, not played yet: off his old team at once", async () => {
+  reset({ injuries: [{ player: { id: 10 }, status: "Day-To-Day" }], roster: [{ id: 10, team: { id: 9, abbreviation: "GSW" } }] }); const e = env("shadow"); await fill(e);
+  const h = (await proj(e)).injuries.home; assert.equal(h.players[0].status, "Traded"); assert.equal(h.side, -2);
+});
+await test("the test copy in D1 keeps each game's last numbers from before tip-off", async () => {
+  reset(); const e = env("shadow"), rows = new Map();
+  e.ROUTINE_DB = { prepare: (sql) => ({ bind: (...a) => ({ first: async () => (rows.has(a[0]) ? { body: rows.get(a[0]) } : null), run: async () => { if (a[0] === "lines.injury_test") rows.set(a[2], a[4]); } }) }), batch: async () => [] };
+  await fill(e); const saved = () => JSON.parse(rows.get("2026-12-31")).games["DEN@MIN"]; const before = saved();
+  assert.equal(before.with_injuries[0], +(before.ours[0] + 2).toFixed(1)); assert.deepEqual(before.out, [["MIN", "Kuminga", "Out", -2]].map((x) => [x[0], before.out[0][1], x[2], x[3]]));
+  tonight.period = 1; tonight.status = "Q1"; net.injuries = [{ player: { id: 20 }, status: "Out" }]; clock += 36e5;
+  try { await tick(e); assert.deepEqual(saved(), before); } finally { tonight.period = 0; tonight.status = "7:00 pm ET"; }
 });
 await test("a manual adjust= replaces the automatic one for that team", async () => {
   reset(); const e = env("on"); await fill(e); const g = await proj(e, "&adjust=MIN:-3");
