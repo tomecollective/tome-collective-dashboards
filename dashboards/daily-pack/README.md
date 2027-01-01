@@ -13,7 +13,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 - **Cards:** 30 cities in four rarities, plus five full-art Storybook cards a season that mark real games (two
   cities and a date, never the result). Each shows two numbers, like "121/120 · SB-1". The SB number (`sb` in `src/config.js`) never starts over, so the next season runs from SB-7 to SB-12. Only base and uncommon cards have a foil
   version, about 1 in 20 of them. Foils are counted separately, sit on top of the regular card in the binder and
-  are never spent on exchanges. A swap (10 base, 5 uncommon, 2 rare or 2 legendary
+  are never spent on exchanges. A swap (10 base, 6 uncommon, 4 rare or 2 legendary
   spares) has a 10% chance of a card one rarity up. For legendaries that's a Storybook card they don't have.
 - **Coming back:** a new foil every 7 days in all, and a 14-day track of days in a row with an uncommon pack on day 4,
   a rare pack on day 9 and a legendary pack on day 14. Then the track starts again, and a missed day goes back to day 1. In the hoop game, every 10 balls caught in a row pays 5 bonus points, and a miss or a wrong catch starts
