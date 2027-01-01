@@ -34,7 +34,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 
 1. Make the Tome page at `LOGIN_URL` (`src/config.js`), a web post whose Play button links to
    `https://tome-daily-pack.tomecollective.workers.dev/?sid={{api_subscription_id | none}}`. The "Log in" buttons in the game go there.
-2. Take the `X-Robots-Tag: noindex` line out of `worker/public/_headers`, then deploy.
+2. Search engines are allowed in: `worker/public/_headers` has no `X-Robots-Tag: noindex` line. Put it back to hide the game.
 3. Clear any test rows from the `binders`, `rounds`, `nicks` and `gifts` tables.
 4. Link the game from the Tome front page.
 
