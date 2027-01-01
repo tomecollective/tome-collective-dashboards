@@ -19,7 +19,7 @@ async function whoIs(sub, env) {
       if (r.status === 404) return { known: false }; if (!r.ok) return { error: "beehiiv " + r.status };
       const d = (await r.json()).data || {}; status = d.status; paid = [...(d.premium_tiers || d.subscription_premium_tiers || []), ...(d.subscription_premium_tier_names || [])].length > 0;
     } else return { error: "not set up" };
-    const active = String(status).toLowerCase() === "active", who = { known: true, extra: active && (env.EXTRA_PACK_FOR === "any" || paid) };
+    const active = String(status).toLowerCase() === "active", who = { known: true, active, extra: active && (env.EXTRA_PACK_FOR === "any" || paid) };
     if (seen.size > 5000) seen.clear(); seen.set(sub, { at: Date.now(), who }); return who;
   } catch (e) { return { error: String(e && e.message) }; }
 }
@@ -73,8 +73,8 @@ const LATE = 15 * 6e4; // a round begun before midnight may finish a little afte
 const isAdmin = async (env, sub) => !!await env.DB.prepare("SELECT 1 AS yes FROM admins WHERE sub_id = ?1").bind(sub).first();
 async function openGifts(env, S, sub, fresh) {
   if (fresh || typeof S.gift !== "number") { S.gift = (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM gifts WHERE id > ?1").bind(0).first()).id; return true; }
-  const { results } = await env.DB.prepare("SELECT id, packs, tales FROM gifts WHERE id > ?1 AND (sub_id = ?2 OR sub_id = '*') ORDER BY id").bind(S.gift, sub).all();
-  for (const g of results) { giveGift(S, g.packs, g.tales); S.gift = g.id; } return results.length > 0;
+  const { results } = await env.DB.prepare("SELECT id, packs, tales, rid FROM gifts WHERE id > ?1 AND (sub_id = ?2 OR sub_id = '*') ORDER BY id").bind(S.gift, sub).all();
+  for (const g of results) { giveGift(S, g.packs, g.tales, g.rid.startsWith(FRIEND) ? 1 : 0); S.gift = g.id; } return results.length > 0;
 }
 const findReader = (env, key) => env.DB.prepare("SELECT b.sub_id, n.nick FROM binders b LEFT JOIN nicks n ON n.sub_id = b.sub_id WHERE b.sub_id = ?1 OR n.nick = ?2 COLLATE NOCASE").bind(subId(key) || "", key).first();
 async function adminDesk(env, sub, body, now) {
@@ -90,11 +90,58 @@ async function adminDesk(env, sub, body, now) {
         await env.DB.prepare("INSERT INTO gifts (sub_id, packs, tales, rid, sent_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(rid) DO NOTHING").bind(all ? "*" : who.sub_id, g.packs, g.tales, rid, new Date(now).toISOString()).run(); // the same request twice sends one gift
         sent = { to: all ? "everyone" : who.nick || "that reader", packs: g.packs, tales: g.tales }; } } }
   const { results: players } = await env.DB.prepare("SELECT n.nick FROM binders b JOIN nicks n ON n.sub_id = b.sub_id ORDER BY b.updated_at DESC LIMIT ?1").bind(500).all();
-  const { results: gifts } = await env.DB.prepare("SELECT g.sub_id = '*' AS every, n.nick, g.packs, g.tales, g.sent_at AS at FROM gifts g LEFT JOIN nicks n ON n.sub_id = g.sub_id ORDER BY g.id DESC LIMIT ?1").bind(8).all();
+  const { results: gifts } = await env.DB.prepare("SELECT g.sub_id = '*' AS every, n.nick, g.packs, g.tales, g.sent_at AS at FROM gifts g LEFT JOIN nicks n ON n.sub_id = g.sub_id WHERE g.rid NOT LIKE ?2 ORDER BY g.id DESC LIMIT ?1").bind(8, FRIEND + "%").all();
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM binders WHERE ver > ?1").bind(0).first();
   return { now, sent, reset, error: error || undefined, desk: { n, players: players.map(p => p.nick), gifts: gifts.map(g => ({ to: g.every ? "Everyone" : g.nick || "A reader", packs: g.packs, tales: g.tales, day: dayKey(Date.parse(g.at)) })) } };
 }
-const PATHS = ["me", "open", "swap", "start", "finish", "board", "nick", "guest", "admin"].map(p => "/api/" + p);
+/* ---------- Sharing. A share is one row: a random code, what it shows, and whose it is. The subscription id never leaves this table: the page, the picture and the link have only the code.
+   The leaderboard name is looked up each time, so a reset name changes on links already out there. ---------- */
+const CODE = /^[0-9A-Za-z]{10}$/, newCode = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789ABCDEFGH"[b & 63]).join("");
+async function makeShare(env, sub, key, data, now) { // the same score or card shared again gives the same link
+  await env.DB.prepare("INSERT INTO shares (code, sub_id, item, data, made_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(item) DO NOTHING").bind(newCode(), sub, key, JSON.stringify(data), new Date(now).toISOString()).run();
+  return (await env.DB.prepare("SELECT code FROM shares WHERE item = ?1").bind(key).first()).code;
+}
+async function shareFor(env, sub, body, now) {
+  if (!sub) { const R = await guestRound(env, body.guest, now); return R ? { code: await makeShare(env, null, "guest|" + body.guest.seed, { kind: "score", score: R.score, top: R.top, ot: R.ot }, now) } : { error: "round" }; }
+  const row = await env.DB.prepare("SELECT state FROM binders WHERE sub_id = ?1").bind(sub).first(), S = row && JSON.parse(row.state); if (!S) return { error: "none" }; await nickFor(env, sub);
+  if (body.kind === "score") { const T = S.shot; return T && T.score ? { code: await makeShare(env, sub, `${sub}|${T.seed}`, { kind: "score", score: T.score, top: T.top, ot: T.ot }, now) } : { error: "none" }; } // the last round the server replayed, never a number from the page
+  const item = String(body.item), all = [S.cur, ...S.shelf], foil = body.foil === true, has = /^[a-z0-9]+-secret$/.test(item) ? all.some(B => B.secret && secretOf(B.season) === item) : all.some(B => Object.hasOwn(B.cards, item) && B.cards[item].n > 0 && (!foil || B.cards[item].f > 0)); // only a card they have
+  return has ? { code: await makeShare(env, sub, `${sub}|${item}${foil ? "|foil" : ""}`, { kind: "card", item, foil }, now) } : { error: "none" };
+}
+async function readShare(env, code) { const r = CODE.test(code) ? await env.DB.prepare("SELECT s.data, s.sub_id IS NOT NULL AS reader, n.nick FROM shares s LEFT JOIN nicks n ON n.sub_id = s.sub_id WHERE s.code = ?1").bind(code).first() : null; return r ? { ...JSON.parse(r.data), name: r.nick || (r.reader ? "New reader" : ""), reader: !!r.reader } : null; }
+/* The friend pack. A new binder remembers the link it came from. Its first pack brings a bonus pack to both players, if the link's owner hasn't had one this week. */
+const FRIEND = "friend-";
+async function cameFrom(env, sub, code) { if (!CODE.test(code)) return; // only when the binder is made, so a binder counts once, and nobody's own link works for them
+  await env.DB.prepare("INSERT INTO friends (friend_id, sub_id, code) SELECT ?1, s.sub_id, s.code FROM shares s JOIN binders b ON b.sub_id = s.sub_id WHERE s.code = ?2 AND s.sub_id <> ?1 ON CONFLICT(friend_id) DO NOTHING").bind(sub, code).run(); }
+async function friendPack(env, sub, day, now) { // the week is unique for each owner, so two friends at the same moment still make one
+  const w = await env.DB.prepare("UPDATE OR IGNORE friends SET week = ?2, paid_at = ?3 WHERE friend_id = ?1 AND week IS NULL").bind(sub, weekOf(day), new Date(now).toISOString()).run(); if (!w.meta.changes) return null;
+  const f = await env.DB.prepare("SELECT f.sub_id, n.nick FROM friends f LEFT JOIN nicks n ON n.sub_id = f.sub_id WHERE f.friend_id = ?1").bind(sub).first();
+  await env.DB.prepare("INSERT INTO gifts (sub_id, packs, tales, rid, sent_at) VALUES (?1, ?2, 0, ?3, ?4)").bind(f.sub_id, CONFIG.SHARE.friend, FRIEND + newSeed(), new Date(now).toISOString()).run();
+  return { type: "friend", name: f.nick || "a reader" };
+}
+const quietly = async (what, p) => { try { return await p(); } catch (e) { console.error(what, e && e.message); return null; } }; // sharing never stands in the way of a binder or a pack
+/* The page behind a link. X and other apps read the picture's address from it; people see the picture and a Play button. */
+const shareWords = s => s.kind === "card" ? { title: `${s.name} ${rarityOf(s.item) === "secret" ? "earned" : "pulled"} ${titleOf(s.item)}`, about: `${tierOf(s.item, s.foil)} card in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
+  : { title: `${s.name || PLAYER} scored ${num3(s.score)} on ${CONFIG.GAME}`, about: `${CONFIG.GAME} is a free arcade game from Tome Collective.`, ask: "Catch the basketballs, beat the clock and see how you do.", go: "#play" };
+function sharePage(s, code, origin) {
+  const w = shareWords(s), t = esc(w.title), at = `${origin}/s/${code}`, tag = (k, v) => `<meta ${k.startsWith("og:") ? "property" : "name"}="${k}" content="${esc(v)}">`;
+  return new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${t}</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05070a">
+${[["twitter:card", "summary_large_image"], ["twitter:title", w.title], ["twitter:description", w.about], ["twitter:image", at + ".png"], ["twitter:image:alt", w.title], ["og:type", "website"], ["og:site_name", "Tome Collective"], ["og:title", w.title], ["og:description", w.about], ["og:url", at], ["og:image", at + ".png"], ["og:image:type", "image/png"], ["og:image:width", "1200"], ["og:image:height", "600"], ["og:image:alt", w.title], ["description", w.about]].map(a => tag(...a)).join("\n")}
+<style>@font-face{font-family:"Titan One";src:url(/share/f1.woff2)}@font-face{font-family:Fredoka;font-weight:400 700;src:url(/share/f2.woff2)}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;padding:24px 16px;background:radial-gradient(circle at 50% 20%,#0f4a38,#071b15 55%,#05070a);color:#fff;font:500 18px/1.45 Fredoka,system-ui,sans-serif;text-align:center}img{width:min(100%,760px);height:auto;aspect-ratio:2;border-radius:20px;background:#0a1512;box-shadow:0 18px 50px #0009}h1{font:400 clamp(25px,6vw,38px)/1.12 "Titan One",system-ui,sans-serif;margin:4px 0 0;max-width:22ch;overflow-wrap:anywhere}p{margin:0;max-width:40ch}a.go{font:400 23px/1 "Titan One",system-ui,sans-serif;color:#10231c;background:#FFC93C;border-radius:99px;padding:18px 38px;text-decoration:none}a:focus-visible{outline:4px solid #fff;outline-offset:3px}.by{font-size:15px;color:#b9d8cb}.by a{color:inherit}</style></head>
+<body><img src="/s/${code}.png" width="1200" height="600" alt="${t}"><h1>${t}</h1><p>${esc(w.ask)}</p><a class="go" href="/${s.reader ? "?from=" + code : ""}${w.go}">Play free</a><p class="by">${CONFIG.GAME_NAME} and ${CONFIG.GAME} are free games from <a href="${CONFIG.HOME_URL}">Tome Collective</a>, just for fun.</p></body></html>`,
+  { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
+}
+const drawn = new Map(); // the last few pictures, so an app that asks twice doesn't draw twice
+async function openShare(request, env, path, paint) {
+  const url = new URL(request.url), m = /^\/s\/([0-9A-Za-z]{10})(\.png)?$/.exec(path), s = m && await readShare(env, m[1]); if (!s) return Response.redirect(url.origin + "/", 302);
+  if (!m[2]) return sharePage(s, m[1], url.origin);
+  const head = { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex" }, key = m[1] + s.name; let png = drawn.get(key);
+  if (!png) { if (env.LIMITER) { const r = await quietly("limit:", () => env.LIMITER.limit({ key: "pic " + (request.headers.get("CF-Connecting-IP") || "none") })); if (r && !r.success) return new Response("Try again in a minute", { status: 429 }); }
+    try { png = await paint(s); } catch (e) { console.error("picture:", e && e.message); return Response.redirect(url.origin + `/share/${s.kind}.png`, 302); } // a plain picture of the game instead
+    if (drawn.size >= 24) drawn.delete(drawn.keys().next().value); drawn.set(key, png); }
+  return new Response(request.method === "HEAD" ? null : png, { headers: head });
+}
+const PATHS = ["me", "open", "swap", "start", "finish", "board", "nick", "guest", "admin", "share"].map(p => "/api/" + p);
 
 async function handleApi(request, env, path) {
   if (request.method !== "POST") return reply({ error: "method" }, 405);
@@ -103,9 +150,10 @@ async function handleApi(request, env, path) {
   const now = Date.now(), day = dayKey(now), sub = subId(request.headers.get("X-Tome-Sub"));
   if (path === "/api/board" && !sub) return reply({ now, board: await boardFor(env, weekOf(day), null) }); // anyone may look
   if (path === "/api/guest") return reply({ now, seed: await guestSeed(env, now) });
-  if (!sub) return reply({ error: "who" }, 401);
+  if (!sub && path !== "/api/share") return reply({ error: "who" }, 401);
   const text = await request.text(); if (text.length > 250000) return reply({ error: "big" }, 413);
   let body; try { body = JSON.parse(text || "{}") || {}; } catch { return reply({ error: "json" }, 400); }
+  if (!sub) { const r = await shareFor(env, null, body, now); return reply({ now, ...r }, r.error ? 400 : 200); } // a guest's round, checked by its signed seed
   const who = await whoIs(sub, env);
   if (who.error) { console.error("binder check:", who.error); return reply({ error: "busy" }, 503); }
   if (!who.known) return reply({ error: "who" }, 401);
@@ -114,6 +162,8 @@ async function handleApi(request, env, path) {
     const t = body.name === undefined ? { name: await nickFor(env, sub, true) } : await setName(env, sub, body.name); if (t.error) return reply({ error: t.error }, 400);
     return reply({ now, nick: t.name, board: await boardFor(env, weekOf(day), sub) }); }
   if (path === "/api/admin") return await isAdmin(env, sub) ? reply(await adminDesk(env, sub, body, now)) : reply({ error: "path" }, 404);
+  if (path === "/api/share") { const r = await shareFor(env, sub, body, now); return reply({ now, ...r }, r.error ? 400 : 200); }
+  let friend = null;
   const G = path === "/api/me" ? await guestRound(env, body.guest, now) : null;
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice
     const row = await env.DB.prepare("SELECT state, ver FROM binders WHERE sub_id = ?1").bind(sub).first();
@@ -123,7 +173,7 @@ async function handleApi(request, env, path) {
     if (path === "/api/finish" && live && body.seed === live.seed) { // replay it: the score is worked out here, never sent by the page
       const R = replay(live.seed, body.moves), quick = R && R.t / HOOP.tps * 1000 > now - live.at + 3000; // longer than the time that has passed
       if (!R || quick) return reply({ error: "round" }, 400);
-      result = roundSum(R); if (S.today.d === live.day) result.up = endRound(S, R.score);
+      result = roundSum(R); S.shot = { seed: live.seed, score: R.score, top: R.top, ot: R.ot }; if (S.today.d === live.day) result.up = endRound(S, R.score);
       else if (R.score) { const k = weekOf(live.day), w = k === S.week.k ? S.week : (S.due = S.due || freshWeek(k)); w.days[live.day] = Math.max(w.days[live.day] || 0, R.score); }
       if (live.day !== day && live.first) S.held++; // finished just after midnight: that day's pack is kept for them
       if (R.score) await keepBest(env, sub, live.day, R.score);
@@ -137,6 +187,7 @@ async function handleApi(request, env, path) {
     if (again) result = S.sent.result;
     if (path === "/api/open" && !again) { result = PACKS.includes(body.kind) ? openPack(S, body.kind, secureRandom) : null; write = write || !!result; }
     if (path === "/api/swap" && !again) { result = RARITIES.includes(body.rarity) ? exchange(S, body.rarity, secureRandom) : null; write = write || !!result; }
+    if (path === "/api/open" && result && !again && S.stats.packs === 1 && CONFIG.SHARE.friend) { friend = friend || await quietly("friend:", () => friendPack(env, sub, day, now)); if (friend) { S.held += CONFIG.SHARE.friend; result.rewards.push(friend); } }
     if ((path === "/api/open" || path === "/api/swap") && result && !again && rid) S.sent = { rid, result };
     if (path === "/api/start") { seed = newSeed(); S.live = { day, at: now, seed, first: !S.today.round.n }; write = true; }
     if (path === "/api/me" && body.saw) { const news = body.saw === "gift" ? S.gave : S.last; if (news) { news.seen = true; write = true; } }
@@ -145,17 +196,20 @@ async function handleApi(request, env, path) {
       const w = row ? await env.DB.prepare("UPDATE binders SET state = ?2, ver = ver + 1, updated_at = ?3 WHERE sub_id = ?1 AND ver = ?4").bind(sub, s, at, row.ver).run()
         : await env.DB.prepare("INSERT INTO binders (sub_id, state, ver, created_at, updated_at) VALUES (?1, ?2, 1, ?3, ?3) ON CONFLICT(sub_id) DO NOTHING").bind(sub, s, at).run();
       if (!w.meta.changes) continue;
+      if (!row && body.from && who.active) await quietly("from:", () => cameFrom(env, sub, String(body.from)));
     }
-    const { sent, live: open, gift, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed };
+    const { sent, live: open, gift, shot, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed };
     if (path === "/api/me" || path === "/api/finish" || path === "/api/start") { out.nick = await nickFor(env, sub); out.board = await boardFor(env, weekOf(day), sub); }
     if (path === "/api/me") out.admin = await isAdmin(env, sub);
     return reply(out);
   }
   return reply({ error: "busy" }, 503);
 }
-export default { async fetch(request, env) {
+async function serve(request, env, paint) {
   const path = new URL(request.url).pathname;
   if (path.startsWith("/api/")) { try { return await handleApi(request, env, path); } catch (e) { console.error("binder:", e && e.message); return reply({ error: "busy" }, 503); } }
+  if (path.startsWith("/s/")) { try { return await openShare(request, env, path, paint); } catch (e) { console.error("share:", e && e.message); return new Response("Try again in a moment", { status: 503 }); } }
   return env.ASSETS ? env.ASSETS.fetch(request) : new Response("Not found", { status: 404 });
-} };
-export { subId, freshState, openPack, rollTo, addDays, CARD_IDS, HOOP, newRound, stepRound, newMoves, noteMove, packMoves, replay, weekOf };
+}
+export default { fetch: (request, env) => serve(request, env, async () => { throw new Error("no painter"); }) }; // worker/index.mjs adds the painter
+export { serve, posterSVG, subId, freshState, openPack, rollTo, addDays, CARD_IDS, HOOP, newRound, stepRound, newMoves, noteMove, packMoves, replay, weekOf };

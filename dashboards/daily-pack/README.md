@@ -33,6 +33,14 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 - **Seasons** are stored as `2027-Q1` and shown as `Q1 2027`.
 - **Gifts:** anyone whose subscription id is in the `admins` table sees a Gift packs box and can send packs to one
   player or to everyone with a binder. The table is only changed by hand, and the Worker checks it on every gift.
+- **Sharing:** a finished Shot Clock round and any card in the binder have a Share button: Post on X, the phone's own share sheet, Save picture and Copy link.
+  Each share is a row in `shares` with a random code. `/s/<code>` is its public page and `/s/<code>.png` its picture, 1200 x 600, drawn in the Worker
+  from `src/share.js` with the real card art. The score, streak and overtimes come from the Worker's own replay, and a card has to be in the reader's binder.
+  The link, page and picture show the leaderboard name and nothing else: the subscription id never leaves the database. A reset name changes on old links too.
+  A guest can share a round from the same day, checked by its signed seed, as "Guest player". If a picture can't be drawn, a plain one from `public/share` is shown.
+- **Friend pack:** when someone new opens their first pack after coming in on a reader's link, both get a bonus pack (`SHARE` in `src/config.js`). Each reader gets it once a
+  week at most. Only a brand new binder on an active subscription counts, once, and not on a device that has opened a binder before. Nothing is given for
+  posting or sharing, and the post, page and picture never mention packs as a reward, because X's developer policy rules out compensating people for actions on X.
 - **Home button:** goes to `HOME_URL` in `src/config.js`, the Tome front page.
 - **Packs** are drawn on the server and saved in D1 (`tome-daily-pack`), so nothing opens twice.
 
@@ -56,6 +64,7 @@ from `src/facts.js`, with every source in `docs/facts-2027-Q1.md`. A new season 
 python3 build.py            # writes worker/public/index.html, worker/worker.mjs and a local preview, daily-pack.html
 node test/rules.mjs
 node test/server.mjs        # Node 22 or newer
+node test/pictures.mjs /tmp   # a few share pictures as PNGs
 node test/simulate.mjs      # how long a binder takes to fill
 ```
 
@@ -65,10 +74,12 @@ node test/simulate.mjs      # how long a binder takes to fill
 
 ```powershell
 cd dashboards\daily-pack\worker
+npx wrangler d1 execute tome-daily-pack --remote -y --file migrations/0002_shares.sql   # once, before the first deploy with sharing. Safe to run again
 npx wrangler deploy
 npx wrangler secret put TOME_INTERNAL_TOKEN   # same value as the other Workers
 ```
 
 If that value isn't at hand, set `BEEHIIV_API_KEY` instead and the Worker asks Beehiiv itself.
-The D1 database and its tables already exist (`worker/migrations/0001_binders.sql`).
+The D1 database and its tables already exist (`worker/migrations/0001_binders.sql`, then `0002_shares.sql` for sharing).
+`worker/index.mjs` is the Worker's entry. What's in `worker/share/`, and its licenses, is in `worker/share/LICENSES.md`.
 Fonts: Titan One and Fredoka, both under the SIL Open Font License.

@@ -102,7 +102,7 @@ function settleWeek(S, at) { // at: { place, of, score } for the player's highes
   S.held += g.packs; S.tale += g.tale; S.rarePack = (S.rarePack || 0) + g.rare; S.legendPack = (S.legendPack || 0) + g.legend; // binders saved before legendary packs have no count for them
 }
 /* Packs Tome sent as a gift. */
-function giveGift(S, packs, tales) { S.held += packs; S.tale += tales; const g = S.gave && !S.gave.seen ? S.gave : { packs: 0, tales: 0 }; S.gave = { packs: g.packs + packs, tales: g.tales + tales, seen: false }; }
+function giveGift(S, packs, tales, friends = 0) { S.held += packs; S.tale += tales; const g = S.gave && !S.gave.seen ? S.gave : { packs: 0, tales: 0 }; S.gave = { packs: g.packs + packs, tales: g.tales + tales, seen: false }; if (friends || g.friends) S.gave.friends = (g.friends || 0) + friends; } // friends: how many of them came from someone opening a first pack on this reader's link
 const GIFT = { packs: 10, tales: 3 }; // the most in one gift
 /* A leaderboard name someone types. The page uses this for quick feedback, and the server checks again and adds the word filter. */
 const NAME = { min: 3, max: 20 };

@@ -2,7 +2,7 @@
 """Joins src/ into one page. Run: python3 build.py
 daily-pack.html           the private preview, with test tools, saved on the device only
 worker/public/index.html  the live page: accounts on, test tools taken out
-worker/worker.mjs         the server: config.js + engine.js + api.js"""
+worker/worker.mjs         the server: config, engine, round, the card art, share and api"""
 import base64, pathlib, re
 root = pathlib.Path(__file__).parent; rd = lambda p: (root/p).read_text()
 b64 = lambda p, m: f"data:{m};base64," + base64.b64encode((root/p).read_bytes()).decode()
@@ -33,4 +33,7 @@ live = swap(swap(html, "ACCOUNTS: false,", "ACCOUNTS: true, "), "SHOW_TEST_TOOLS
 live, a = re.subn(r"[ \t]*<!-- TEST TOOLS START.*?TEST TOOLS END -->\n", "", live, flags=re.S)
 live, b = re.subn(r"[ \t]*/\* TEST TOOLS START \*/.*?/\* TEST TOOLS END \*/\n", "", live, flags=re.S); assert (a, b) == (1, 1)
 (root/"worker/public/index.html").write_text(live); print("live", len(live)//1024, "KB")
-(root/"worker/worker.mjs").write_text("// Built from src/ by build.py. Don't edit by hand.\n" + rd("src/config.js") + rd("src/engine.js") + rd("src/round.js") + rd("src/api.js"))
+(root/"worker/worker.mjs").write_text("// Built from src/ by build.py. Don't edit by hand.\n" + rd("src/config.js") + rd("src/engine.js") + rd("src/round.js")
+  + 'const LOGO = "";\n' + "".join(rd(f"src/{f}.js") for f in ("art", "glass", "stories", "share", "api")))  # the card art is here too, for the share pictures
+(root/"worker/public/share").mkdir(exist_ok=True)
+for f in ("f1", "f2"): (root/f"worker/public/share/{f}.woff2").write_bytes((root/f"fonts/{f}.woff2").read_bytes())
