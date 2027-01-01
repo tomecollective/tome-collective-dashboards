@@ -25,6 +25,8 @@ const CONFIG = {
   // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Packs go by a player's highest place, once.
   // For each place down to "to": bonus packs of five cards, then one-card packs, Storybook, legendary or rare.
   BOARD: { show: 25, packs: [{ to: 1, packs: 3, tales: 1 }, { to: 3, packs: 2, legends: 1 }, { to: 10, packs: 1, rares: 1 }, { to: 25, packs: 1 }] },
+  // High scores from before this day don't count. Shot Clock went from 15-second quarters to 10 the night before.
+  SCORES_FROM: "2027-01-01",
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
