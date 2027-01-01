@@ -11,7 +11,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   takes it out of the address and sends it as `X-Tome-Sub`; the Worker checks it with tome-proxy
   (`GET /auth/subscription`). A forwarded personal link opens that reader's binder.
 - **Cards:** 30 cities in four rarities, plus five full-art Storybook cards a season that mark real games (two
-  cities and a date, never the result). Only base and uncommon cards have a foil
+  cities and a date, never the result). They are numbered SB-1 to SB-6, because "121/120" next to two cities reads like a score. Only base and uncommon cards have a foil
   version, about 1 in 20 of them. Foils are counted separately, sit on top of the regular card in the binder and
   are never spent on exchanges. A swap (10 base, 5 uncommon, 2 rare or 2 legendary
   spares) has a 10% chance of a card one rarity up. For legendaries that's a Storybook card they don't have.
@@ -27,7 +27,16 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   first place also gets a Storybook pack (one Storybook card they don't have yet).
 - **Gifts:** anyone whose subscription id is in the `admins` table sees a Gift packs box and can send packs to one
   player or to everyone with a binder. The table is only changed by hand, and the Worker checks it on every gift.
+- **Home button:** goes to `HOME_URL` in `src/config.js`, the Tome front page.
 - **Packs** are drawn on the server and saved in D1 (`tome-daily-pack`), so nothing opens twice.
+
+## Going public
+
+1. Make the Tome page at `LOGIN_URL` (`src/config.js`), a web post whose Play button links to
+   `https://tome-daily-pack.tomecollective.workers.dev/?sid={{api_subscription_id | none}}`. The "Log in" buttons in the game go there.
+2. Take the `X-Robots-Tag: noindex` line out of `worker/public/_headers`, then deploy.
+3. Clear any test rows from the `binders`, `rounds`, `nicks` and `gifts` tables.
+4. Link the game from the Tome front page.
 
 ## Changing things
 

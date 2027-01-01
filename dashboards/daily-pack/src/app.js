@@ -28,7 +28,9 @@ let ac; const beep = (notes, type = "triangle", vol = .12) => { if (!sound) retu
 const TUNE = { base: [[330, 0, .12]], uncommon: [[392, 0, .12], [523, .09, .18]], rare: [[440, 0, .12], [554, .09, .12], [740, .18, .3]], legendary: [[392, 0, .15], [523, .12, .15], [659, .24, .15], [784, .36, .2], [1047, .5, .6]], story: [[523, 0, .14], [659, .1, .14], [784, .2, .14], [1047, .3, .2], [1319, .44, .2], [1568, .58, .8]] };
 
 const cityOf = id => id === "tome" ? SECRET.city : rarityOf(id) === "story" ? storyById[id.split("-")[0]].title : castById[id.split("-")[0]].city;
-const cardHTML = (id, foil) => `<span class="cwrap${foil ? " foil" : id === "tome" ? " story" : { rare: " holo", legendary: " lux", story: " story" }[rarityOf(id)] || ""}">${cardSVG(id, foil)}</span>`;
+const AURA = id => id === "tome" || rarityOf(id) === "story" ? `<span class="aura"></span>` : ""; // the glow behind an open Storybook card
+const TWINKLE = [[22, 16, 0], [80, 34, .9], [14, 58, 1.7], [88, 66, .4], [52, 9, 2.1]].map(([x, y, d]) => `<i class="tw" style="left:${x}%;top:${y}%;animation-delay:${d}s"></i>`).join("");
+const cardHTML = (id, foil) => `<span class="cwrap${foil ? " foil" : id === "tome" ? " story" : { rare: " holo", legendary: " lux", story: " story" }[rarityOf(id)] || ""}">${cardSVG(id, foil)}${id === "tome" || rarityOf(id) === "story" ? TWINKLE : ""}</span>`;
 /* A foil sits on top, with the regular card tucked behind it once you have both. */
 const stackHTML = (id, h) => h.f && plainOf(h) ? `<span class="stack"><span class="back">${cardHTML(id)}</span><span class="front">${cardHTML(id, 1)}</span></span>` : cardHTML(id, h.f);
 const copies = (id, h) => !canFoil(id) ? (h.n > 1 ? h.n : "one") : h.f ? plural(h.f, "foil") + (plainOf(h) ? ` and ${plainOf(h)} regular` : ", no regular yet") : h.n > 1 ? `${h.n} regular` : "one regular";
@@ -71,7 +73,7 @@ const NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " p
 function untilNext() { const m = Math.ceil(msToNextDay(nowMs()) / 6e4); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + m % 60 + "m"; }
 function drawTop() {
   const s = seasonInfo(S.cur.season); $("sno").textContent = s.no; $("sname").textContent = s.name;
-  const n = liveStreak(S); $("streakpill").hidden = guest(); $("streakpill").textContent = n ? plural(n, "day") + " in a row" : "No streak yet";
+  const n = liveStreak(S); $("streakpill").hidden = guest(); $("streakpill").innerHTML = n ? plural(n, "day") + "<i> in a row</i>" : "No streak<i> yet</i>";
   $("snd").setAttribute("aria-label", sound ? "Turn sound off" : "Turn sound on"); $("mute").setAttribute("aria-label", sound ? "Turn sound off" : "Turn sound on"); $("mute").innerHTML = $("snd").innerHTML = `<svg viewBox="0 0 24 24" width="26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Z" fill="currentColor"/>${sound ? '<path d="M15.500 9q2 3 0 6M18.500 6.500q4 5.500 0 11"/>' : '<path d="M16 9.500l5 5M21 9.500l-5 5"/>'}</svg>`;
   const ready = guest() ? 0 : packsReady(S).length, can = guest() ? 0 : canSwapAny();
   $("nav").innerHTML = [["packs", "Packs", ready, '<path d="M5 4l1.500 1.200L8 4l1.500 1.200L11 4l1 1 1-1 1.500 1.200L16 4l1.500 1.200L19 4v16H5Z"/><path d="M5 8h14"/><path d="M12 11l1 2.200 2.300.3-1.700 1.600.5 2.300-2.100-1.200-2.100 1.200.5-2.300-1.700-1.600 2.300-.3Z" fill="currentColor" stroke-width="1"/>'], ["binder", "Binder", 0, '<path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5Z"/><path d="M8.500 4v16M12 8.500h4M12 12h4"/>'], ["play", "Play", guest() ? 0 : S.today.round.n ? 0 : 1, '<circle cx="12" cy="12" r="8.500"/><path d="M3.500 12h17M12 3.500v17M6 6q4 6 0 12M18 6q-4 6 0 12"/>'], ["swap", "Swap", can, '<path d="M4 9h14l-3.500-4M20 15H6l3.500 4"/>']]
@@ -136,7 +138,7 @@ function drawBinder() {
 }
 function showCard(id) {
   const B = shelfAt < 0 ? S.cur : S.shelf[shelfAt], h = id === "tome" ? { n: 1 } : B.cards[id];
-  modal(`<div class="mcard big"><div class="mhold">${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p>${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${id === "tome" ? "Secret Storybook card" : RARITY[rarityOf(id)].label}. ${id === "tome" ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
+  modal(`<div class="mcard big"><div class="mhold">${AURA(id)}${stackHTML(id, h)}</div><div class="panel"><h2>${esc(cityOf(id))}</h2><p>${rarityOf(id) === "story" ? (t => esc(`${t.cities.join(" and ")}, ${t.date}. `))(storyById[id.split("-")[0]]) : ""}${id === "tome" ? "Secret Storybook card" : RARITY[rarityOf(id)].label}. ${id === "tome" ? "You earned it by filling the whole binder." : `You have ${copies(id, h)}${rarityOf(id) !== "story" && plainOf(h) > 1 ? `, so ${plural(plainOf(h) - 1, "spare")}` : ""}.`}</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`);
   const w = document.querySelector(".mcard .front .cwrap") || document.querySelector(".mcard .cwrap"); if (!calm.matches) w.onpointermove = e => { const r = w.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height; w.style.transform = `perspective(900px) rotateY(${(x - .5) * 22}deg) rotateX(${(.5 - y) * 18}deg)`; w.style.setProperty("--fx", x * 100 + "%"); w.style.setProperty("--fy", y * 100 + "%"); };
   w.onpointerleave = () => w.style.transform = "";
 }
@@ -194,7 +196,7 @@ function showPack(res, again) { // again: straight to the card, no wrapper to te
     mid.innerHTML = `<div class="reward big">${art}<p class="lead">${txt}</p></div>`; say(txt); next.textContent = more ? "Next" : "Add to binder"; }
   function finish() { const full = res.full; closeOver(); if (!one) scrollTo(0, 0); if (full) fullBinder(); else { const left = packsReady(S).length; toast(left ? plural(left, "pack") + " still to open" : `${ownedCount(S.cur)} of ${CARD_IDS.length} cards in your binder`); } }
 }
-function fullBinder() { modal(`<div class="mcard big">${cardHTML("tome")}<div class="panel"><h2>Your binder is full!</h2><p>All ${CARD_IDS.length} cards of ${seasonInfo(S.cur.season).name}. That's every city in every rarity. It earns you the secret Storybook card and gold card backs.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`); burst($("over").firstChild, "legendary"); beep(TUNE.legendary); }
+function fullBinder() { modal(`<div class="mcard big"><div class="mhold">${AURA("tome")}${cardHTML("tome")}</div><div class="panel"><h2>Your binder is full!</h2><p>All ${CARD_IDS.length} cards of ${seasonInfo(S.cur.season).name}. That's every city in every rarity. It earns you the secret Storybook card and gold card backs.</p><div class="row" style="margin-top:14px"><button class="btn small" type="button" data-close>Close</button></div></div></div>`); burst($("over").firstChild, "legendary"); beep(TUNE.legendary); }
 
 /* ---------- Turning spares into packs ---------- */
 const canSwapAny = () => RARITIES.filter(r => canExchange(S, r)).length;
@@ -401,5 +403,5 @@ document.addEventListener("click", e => { const b = e.target.closest("button"); 
 });
 setInterval(() => { if ($("over").firstChild || G.on) return; if (sync()) draw(); else if (view === "packs") document.querySelectorAll(".pslot.done span:first-of-type").forEach(x => { if (/^Next/.test(x.textContent)) x.textContent = "Next one in " + untilNext(); }); }, 30000);
 window.__R = () => G.R; // for the tests; the server replays every counted round, so this can't add points
-$("logo").src = LOGO; sync(); save(); route(); if (link) load(); else { loadBoard(); weekNews(); }
+$("logo").src = LOGO; $("home").href = CONFIG.HOME_URL; if (!CONFIG.ACCOUNTS) { $("home").target = "_blank"; $("home").rel = "noopener"; } sync(); save(); route(); if (link) load(); else { loadBoard(); weekNews(); }
 }

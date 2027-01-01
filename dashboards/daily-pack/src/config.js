@@ -27,6 +27,7 @@ const CONFIG = {
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
+  HOME_URL: "https://www.tomecollective.com", // where the Home button goes
   JOIN_URL: "https://read.tomecollective.com/subscribe",
   SHOW_TEST_TOOLS: true,      // set to false (or delete the marked block) before this goes public
 };

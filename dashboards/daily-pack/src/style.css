@@ -12,7 +12,7 @@ h1,h2,h3,.ct,.btn,.tab,.chunk{font-family:"Titan One","Arial Rounded MT Bold",Fr
 p{margin:0}svg{display:block}[hidden]{display:none!important}
 .wrap{max-width:1080px;margin:0 auto;padding:0 16px}
 .top{display:flex;align-items:center;gap:10px;padding-block:14px}
-.top img{width:52px;height:52px;flex:none}
+.top img{width:52px;height:52px;flex:none}.top .home{display:inline-flex;align-items:center;justify-content:center;gap:7px;width:auto;min-width:46px;text-decoration:none;font-weight:600}.home span{display:none}@media(min-width:520px){.top .home{padding:0 14px 0 11px}.home span{display:inline}}.top .who{white-space:nowrap}@media(max-width:519px){.top{gap:7px}.top img{width:44px;height:44px}.top .who{font-size:15px}.top .who small{font-size:12.5px}.top .pill{font-size:14px;padding-inline:10px}.top .pill i{display:none}.top .icon{width:42px;min-width:42px;height:42px}}.top .pill{gap:0}.top .pill i{font-style:normal;white-space:pre}
 .top b{font-weight:600}.top .who{line-height:1.15;flex:1;font-size:16px}.top .who small{display:block;font-size:14px;font-weight:500}
 .pill{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:3px solid var(--ink);border-radius:99px;padding:5px 13px;font-weight:600;font-size:15px;white-space:nowrap}
 .icon{width:46px;height:46px;border-radius:14px;border:3px solid var(--ink);background:var(--panel);box-shadow:0 4px 0 var(--ink);display:grid;place-items:center;cursor:pointer;color:var(--ink);padding:0;flex:none}
@@ -72,7 +72,12 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .foil::after,.holo::after,.lux::after,.story::after{content:"";position:absolute;inset:-10% -70%;pointer-events:none}
 .holo::after{opacity:.3;background:linear-gradient(112deg,transparent 30%,#fff 41%,transparent 46%,#ffffffc0 52%,transparent 58%)}
 .lux::after{opacity:.62;background:linear-gradient(112deg,transparent 36%,#ffffff30 41%,#fff 46%,#ffffff30 50%,transparent 53%,#ffffff90 56%,transparent 59%)}
-.story::after{opacity:.24;background:linear-gradient(112deg,transparent 14%,#ff8fc780 22%,#ffe27ab0 29%,#8ff0c0a0 36%,#8fe3ffb0 43%,#fff 50%,#c9a6ffb0 57%,#ff8fc780 64%,transparent 72%)}
+/* Storybook cards: a soft rainbow wash that drifts, twinkling stars, and a glow behind the big one. No stripes, so nothing crosses the art */
+.story::after{inset:-20% -60%;opacity:.36;mix-blend-mode:soft-light;background:linear-gradient(115deg,#ff5fa2,#ffd84d 18%,#4dffb0 34%,#4dc3ff 50%,#a27bff 66%,#ff5fa2 82%,#ffd84d)}
+.story::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0;background:radial-gradient(circle at var(--fx,50%) var(--fy,30%),#fffffff0,#fff6c980 16%,#ffffff00 46%);mix-blend-mode:soft-light;transition:opacity .3s}.big .story::before{opacity:1}
+.tw{position:absolute;z-index:2;width:13%;aspect-ratio:1;transform:translate(-50%,-50%) scale(.8);pointer-events:none;background:#fff;clip-path:polygon(50% 0,56% 44%,100% 50%,56% 56%,50% 100%,44% 56%,0 50%,44% 44%);animation:twinkle 2.8s ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:0;transform:translate(-50%,-50%) scale(.2) rotate(0)}45%{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(45deg)}70%{opacity:0;transform:translate(-50%,-50%) scale(.3) rotate(70deg)}}
+.mhold{position:relative}.aura{position:absolute;inset:-9%;border-radius:22%;background:conic-gradient(#FF6F91,#FFE066,#6FE3A1,#5CC8FF,#8C86FF,#E77BFF,#FF6F91);filter:blur(22px);opacity:.75;animation:aura 5s ease-in-out infinite alternate}@keyframes aura{from{opacity:.45;transform:scale(.97)}to{opacity:.85;transform:scale(1.03)}}
 .foil::after{opacity:.62;background:linear-gradient(112deg,transparent 33%,#ffffff40 40%,#fff 46%,#ffffff40 50%,transparent 54%,#ffffffa0 57%,transparent 60%)}
 .pocket .foil::after,.pocket .holo::after,.pocket .lux::after,.pocket .story::after{transform:translateX(-7%)}
 .big .foil::after,.big .holo::after,.big .lux::after,.big .story::after{animation:sheen 3s ease-in-out 3 alternate;will-change:transform}
