@@ -18,7 +18,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 - **Coming back:** a bonus pack every 5 days in a row, a new foil every 7 days in all and a rare pack every 15 days
   in a row. In the hoop game, every 10 balls caught in a row pays 5 bonus points, and a miss or a wrong catch starts
   the count over. Touch screens get a thumb bar under the court, and a pause button holds Keep playing and Start over. A full binder brings the secret sixth Storybook card and gold card backs.
-- **Shot Clock:** four 15-second quarters, each faster. Every 50 points adds ten seconds of overtime, and each
+- **Shot Clock:** four 10-second quarters, each faster, with the last five seconds faster still. Every 50 points adds ten seconds of overtime, and each
   overtime is faster than the last. Everything but gold falls straight until then. Lights change and the crowd grows
   with each stretch. A ball that isn't caught cleanly bounces off the rim.
 - **Scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly
