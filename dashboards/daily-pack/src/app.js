@@ -68,7 +68,7 @@ async function fromServer(path, body) { // opening a pack or an exchange: the se
 }
 
 /* ---------- Packs screen ---------- */
-const SLOT = { daily: "One free pack every day", subscriber: "An extra pack for paid members", hoop: "For playing " + CONFIG.GAME + " today", held: "Five extra cards", rarePack: "One rare card", tale: "One special matchup card" };
+const SLOT = { daily: "One free pack every day", subscriber: "One extra pack, a perk for paid members", hoop: "For playing " + CONFIG.GAME + " today", held: "Five extra cards", rarePack: "One rare card", tale: "One special matchup card" };
 const NAME = { ...Object.fromEntries(RARITIES.map(r => [r, RARITY[r].label + " pack"])), daily: "Daily pack", subscriber: "Premium pack", hoop: CONFIG.GAME + " pack", held: "Bonus pack", rarePack: "Rare pack", tale: "Storybook pack" };
 function untilNext() { const m = Math.ceil(msToNextDay(nowMs()) / 6e4); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + m % 60 + "m"; }
 function drawTop() {
