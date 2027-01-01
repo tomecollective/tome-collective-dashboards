@@ -167,5 +167,8 @@ a.btn{text-decoration:none;display:inline-block}
 .login{background:#FFF3C4;margin-bottom:20px;text-align:left}.login h2{margin-bottom:6px}.login .row{margin-top:14px}.court .msg a.btn{max-width:100%}
 /* gifting */
 .gift{margin-bottom:24px}.gift form{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;align-items:end;margin-top:12px}.gift label{display:grid;gap:5px;font-weight:600;font-size:15px}
-.gift select,.gift input{font:600 16px/1.2 Fredoka,sans-serif;color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:12px;padding:10px;width:100%;min-width:0}.gift .btn{justify-self:start}.gift [hidden]{display:none}#gsaid{margin-top:16px}#gsaid:empty{display:none}
+.gift select,.gift input{font:600 16px/1.2 Fredoka,sans-serif;color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:12px;padding:10px;width:100%;min-width:0}.gift .btn{justify-self:start}.gift [hidden]{display:none}#gsaid,#nsaid{margin-top:16px}#gsaid:empty,#nsaid:empty{display:none}.gift .sub{margin-top:26px}.gift .tick{display:flex;gap:10px;align-items:center;min-height:46px}.gift .tick input{width:24px;height:24px;flex:none;accent-color:#0D7959}
 .giftart{display:flex;gap:14px;justify-content:center}.giftart .packsvg{width:120px}
+/* leaderboard name */
+.namebox{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-top:12px}.namebox .note{margin:0;overflow-wrap:anywhere}.namebox.open{display:grid;gap:8px;padding:14px;border:3px solid var(--ink);border-radius:16px;background:#FFF3C4}.namebox label{font-weight:600}.namebox .row{gap:10px 18px}.namebox #namesaid:empty,.namebox b:empty{display:none}
+#nameto{flex:1 1 170px;min-width:0;font:600 17px/1.2 Fredoka,sans-serif;color:var(--ink);background:#fff;border:3px solid var(--ink);border-radius:12px;padding:10px}

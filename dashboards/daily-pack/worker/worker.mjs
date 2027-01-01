@@ -23,8 +23,9 @@ const CONFIG = {
   STREAK: { pack: 5, foil: 7, rare: 15 },
   // The game and the weekly leaderboard. How it plays is in src/round.js.
   GAME: "Shot Clock",
-  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once. First place also gets firstStory Storybook packs.
-  BOARD: { show: 25, firstStory: 1, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
+  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Packs go by a player's highest place, once.
+  // For each place down to "to": bonus packs of five cards, then one-card packs, Storybook, legendary or rare.
+  BOARD: { show: 25, packs: [{ to: 1, packs: 3, tales: 1 }, { to: 3, packs: 2, legends: 1 }, { to: 10, packs: 1, rares: 1 }, { to: 25, packs: 1 }] },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
@@ -114,7 +115,7 @@ function msToNextDay(now) { // finds the next midnight in the game's time zone, 
 }
 const quarterOf = key => { const q = key.slice(0, 4) + "-Q" + Math.ceil(+key.slice(5, 7) / 3); return q < CONFIG.FIRST_SEASON ? CONFIG.FIRST_SEASON : q; };
 const qIndex = q => +q.slice(0, 4) * 4 + +q.slice(6) - 1;
-const seasonInfo = q => ({ key: q, no: qIndex(q) - qIndex(CONFIG.FIRST_SEASON) + 1, name: ["Winter", "Spring", "Summer", "Fall"][+q.slice(6) - 1] + " " + q.slice(0, 4), mood: +q.slice(6) - 1 });
+const seasonInfo = q => ({ key: q, no: qIndex(q) - qIndex(CONFIG.FIRST_SEASON) + 1, name: q.slice(5) + " " + q.slice(0, 4), mood: +q.slice(6) - 1 });
 const seasonEnd = q => { const n = +q.slice(6), y = +q.slice(0, 4); const next = n === 4 ? (y + 1) + "-01-01" : y + "-" + String(n * 3 + 1).padStart(2, "0") + "-01"; return addDays(next, -1); };
 
 const freshBinder = season => ({ season, cards: {}, secret: false });
@@ -143,8 +144,8 @@ function rollTo(S, day) {
   return { changed, newSeason };
 }
 const liveStreak = S => S.streak.last && daysBetween(S.streak.last, S.today.d) <= 1 ? S.streak.n : 0;
-const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "rarePack" && S.rarePack > 0);
-const PACKS = ["daily", "subscriber", "hoop", "held", "rarePack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
+const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
+const PACKS = ["daily", "subscriber", "hoop", "held", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
 
 function rollRarity(rnd) { let x = rnd() * 100; for (const r in CONFIG.RATES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
 const rollCard = (rnd, season) => { let r = rollRarity(rnd); if (r === "story") { const s = storiesOf(season); if (s.length) return s[Math.floor(rnd() * s.length)]; r = "legendary"; } return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
@@ -164,7 +165,8 @@ const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.len
 /* Opens a pack: cards go in the binder at once, so closing the page mid-reveal loses nothing. */
 function openPack(S, kind, rnd = Math.random) {
   if (!packReady(S, kind)) return null;
-  if (kind === "tale" || kind === "rarePack") { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, "rare"), pool = left.length ? left : idsOf("rare"), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // a rare you don't have yet, until you have them all
+  const one = { tale: "story", rarePack: "rare", legendPack: "legendary" }[kind];
+  if (one) { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, one), pool = left.length ? left : idsOf(one), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // a rare or legendary you don't have yet, until you have them all
     return { kind, single: true, rewards: [], cards: [{ id, isNew: give(S, id), foil: false }], full: justFilled(S) }; }
   if (kind === "held") S.held--; else S.today.opened[kind] = true; S.stats.packs++;
   const cards = Array.from({ length: CONFIG.CARDS_PER_PACK }, () => { const id = rollCard(rnd, S.cur.season); return { id, isNew: give(S, id), foil: false }; }); foilRoll(S, cards, rnd);
@@ -183,13 +185,22 @@ function openPack(S, kind, rnd = Math.random) {
 /* Any number of rounds a day. The first one brings the pack, whatever the score, and the best one goes on the board. */
 function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; const up = score > r.best; if (up) r.best = S.week.days[d] = score; S.stats.best = Math.max(S.stats.best, score); return up; }
 const weekBest = w => Math.max(0, ...Object.values(w.days));
-const boardPacks = place => (CONFIG.BOARD.packs.find(p => place && place <= p.to) || { n: 0 }).n;
+const boardPacks = place => { const p = place && CONFIG.BOARD.packs.find(p => place <= p.to) || {}; return { packs: p.packs || 0, tale: p.tales || 0, legend: p.legends || 0, rare: p.rares || 0 }; };
 function settleWeek(S, at) { // at: { place, of, score } for the player's highest place, or null
-  const n = at ? boardPacks(at.place) : 0, tale = at && at.place === 1 ? CONFIG.BOARD.firstStory : 0; S.tale += tale; S.last = { k: S.due.k, place: at ? at.place : 0, of: at ? at.of : 0, score: at ? at.score : 0, packs: n, tale, seen: false }; S.held += n; S.due = null;
+  const g = boardPacks(at ? at.place : 0); S.last = { k: S.due.k, place: at ? at.place : 0, of: at ? at.of : 0, score: at ? at.score : 0, ...g, seen: false }; S.due = null;
+  S.held += g.packs; S.tale += g.tale; S.rarePack = (S.rarePack || 0) + g.rare; S.legendPack = (S.legendPack || 0) + g.legend; // binders saved before legendary packs have no count for them
 }
 /* Packs Tome sent as a gift. */
 function giveGift(S, packs, tales) { S.held += packs; S.tale += tales; const g = S.gave && !S.gave.seen ? S.gave : { packs: 0, tales: 0 }; S.gave = { packs: g.packs + packs, tales: g.tales + tales, seen: false }; }
 const GIFT = { packs: 10, tales: 3 }; // the most in one gift
+/* A leaderboard name someone types. The page uses this for quick feedback, and the server checks again and adds the word filter. */
+const NAME = { min: 3, max: 20 };
+function tidyName(raw) {
+  const name = String(raw ?? "").normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim(), n = [...name].length;
+  if (n > NAME.max) return { error: "long" }; if (/[^\p{Script=Latin}0-9 '_-]/u.test(name)) return { error: "chars" }; // no dots, slashes or @, so no links or email addresses
+  if (n < NAME.min || (name.match(/\p{L}/gu) || []).length < 2) return { error: "short" };
+  return (name.match(/\d/g) || []).length > 4 ? { error: "digits" } : { name };
+}
 const idsOf = r => CAST.map(c => c.id + "-" + r);
 const sparesOf = (B, r) => idsOf(r).reduce((s, id) => s + Math.max(0, plainOf(B.cards[id]) - 1), 0);
 const missingOf = (B, r) => idsOf(r).filter(id => !B.cards[id]);
@@ -301,7 +312,7 @@ async function boardFor(env, week, sub) {
   return { week, of: results.length ? results[0].n : 0, top: results.filter(r => r.place <= CONFIG.BOARD.show).slice(0, 50).map(row), mine: results.filter(r => r.sub_id === sub).map(row) };
 }
 const keepBest = (env, sub, day, score) => env.DB.prepare("INSERT INTO rounds (sub_id, day, week, score) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(sub_id, day) DO UPDATE SET score = MAX(score, excluded.score)").bind(sub, day, weekOf(day), score).run();
-/* Names on the board are made up from two word lists, so nobody types one and nobody's real name shows. */
+/* Everyone starts with a name made up from two word lists. Logged-in readers can type their own, see setName below. */
 const NICK_A = ["Dusty","Golden","Midnight","Paperback","Hardcover","Speedy","Clever","Cosmic","Velvet","Thunder","Sunny","Mighty","Quiet","Lucky","Rocket","Marble","Neon","Copper","Jolly","Swift","Brave","Electric","Frosty","Maple","Turbo","Silver","Wild","Humble","Royal","Zigzag"];
 const NICK_B = ["Bookworm","Page","Chapter","Bookmark","Author","Novel","Footnote","Librarian","Inkwell","Epilogue","Paragraph","Atlas","Almanac","Scribe","Quill","Index","Preface","Sequel","Storyteller","Dribbler","Rebounder","Swish","Hooper","Backboard","Crossover","Sixth Man","Buzzer","Point Guard","Fast Break","Layup"];
 const pick = a => a[Math.floor(secureRandom() * a.length)];
@@ -310,6 +321,24 @@ async function nickFor(env, sub, change) {
   for (let i = 0; i < 8; i++) { const nick = `${pick(NICK_A)} ${pick(NICK_B)} ${1 + Math.floor(secureRandom() * 99)}`;
     const w = await env.DB.prepare("INSERT INTO nicks (sub_id, nick) VALUES (?1, ?2) ON CONFLICT(sub_id) DO UPDATE SET nick = excluded.nick WHERE NOT EXISTS (SELECT 1 FROM nicks WHERE nick = excluded.nick)").bind(sub, nick).run().catch(() => null); if (w && w.meta.changes) return nick; }
   return has ? has.nick : "New reader";
+}
+/* The word filter, kept in rot13 so this file stays readable. ANYWHERE is caught inside a longer word too, WORDS only on their own. It can't catch everything, so an admin can reset a name. */
+const rot13 = s => s.replace(/[a-z]/g, c => String.fromCharCode((c.charCodeAt(0) - 84) % 26 + 97)).split(" ");
+const ANYWHERE = rot13("shpx fuvg ovgpu phag avttre avttn snttbg juber fyhg chffl cravf intvan qvyqb cbea zbyrfg crqbcuvy uvgyre ergneq nffubyr oybjwbo unaqwbo wvmm znfgheong betnfz uragnv genaal jrgonpx gvggvrf obbof zbgures onfgneq xvyylbhefrys wnpxbss ohggcyht");
+const WORDS = new Set(rot13("nff nffrf nefr gvg gvgf obbo nany nahf frk frkl encr encrq encre encrf encvfg encvfgf ubr ubrf snt sntf tbbx fcvp pbba xvxr puvax anmv anmvf pbpx pbpxf qvpx qvpxf phz phzf crqb xlf jgs zvys urvy uryy qnza cvff fhvpvqr xxx"));
+const OURS = new Set(["tome", "admin", "admins", "administrator", "mod", "moderator", "staff", "official", "everyone"]); // only an admin may sound like the site
+const LOOKS = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", 8: "b" };
+function badName(name, boss) {
+  const parts = name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[ '_-]+/).filter(Boolean).map(w => /[a-z]/.test(w) ? w.replace(/[0134578]/g, d => LOOKS[d]) : w), spaced = parts.join(" ").replace(/\b(\w) (?=\w\b)/g, "$1").split(" "); // "s p a c e d" reads as one word
+  if (!boss && (parts.some(w => OURS.has(w)) || /^new reader$/i.test(name))) return true;
+  return [...parts, ...spaced].some(w => [w, w.replace(/(.)\1{2,}/g, "$1$1"), w.replace(/(.)\1{2,}/g, "$1")].some(x => WORDS.has(x) || ANYWHERE.some(b => x.includes(b))) || ANYWHERE.some(b => !/(.)\1/.test(b) && w.replace(/(.)\1+/g, "$1").includes(b)));
+}
+async function setName(env, sub, raw) {
+  const t = tidyName(raw); if (t.error) return t;
+  const held = await env.DB.prepare("SELECT json_extract(state, '$.noName') AS held FROM binders WHERE sub_id = ?1").bind(sub).first(); if (held && held.held) return { error: "held" };
+  if (badName(t.name, await isAdmin(env, sub))) return { error: "words" };
+  const w = await env.DB.prepare("INSERT INTO nicks (sub_id, nick) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM nicks WHERE nick = ?2 COLLATE NOCASE AND sub_id <> ?1) ON CONFLICT(sub_id) DO UPDATE SET nick = excluded.nick").bind(sub, t.name).run().catch(() => null);
+  return w && w.meta.changes ? t : { error: "taken" };
 }
 const newSeed = () => [...crypto.getRandomValues(new Uint8Array(10))].map(x => x.toString(16).padStart(2, "0")).join(""); // different drops every round
 /* Someone who isn't logged in plays on a signed seed. If they log in the same day, their best round can be checked and counted. */
@@ -326,18 +355,23 @@ async function openGifts(env, S, sub, fresh) {
   const { results } = await env.DB.prepare("SELECT id, packs, tales FROM gifts WHERE id > ?1 AND (sub_id = ?2 OR sub_id = '*') ORDER BY id").bind(S.gift, sub).all();
   for (const g of results) { giveGift(S, g.packs, g.tales); S.gift = g.id; } return results.length > 0;
 }
+const findReader = (env, key) => env.DB.prepare("SELECT b.sub_id, n.nick FROM binders b LEFT JOIN nicks n ON n.sub_id = b.sub_id WHERE b.sub_id = ?1 OR n.nick = ?2 COLLATE NOCASE").bind(subId(key) || "", key).first();
 async function adminDesk(env, sub, body, now) {
-  let sent = null, error = "";
+  let sent = null, reset, error = "";
+  if (body.reset) { const r = body.reset, who = await findReader(env, String(r.who || "").trim()), hold = r.hold === true; // a made-up name in place of a typed one. hold: they can't type another until a reset without it
+    if (!who) error = "nobody"; else {
+      await env.DB.prepare("UPDATE binders SET state = json_set(state, '$.noName', json(?2)), ver = ver + 1 WHERE sub_id = ?1").bind(who.sub_id, String(hold)).run();
+      reset = { from: who.nick || "That reader", to: await nickFor(env, who.sub_id, true), hold }; } }
   if (body.gift) { const g = body.gift, whole = (v, top) => Number.isInteger(v) && v >= 0 && v <= top, rid = /^[\w-]{8,40}$/.test(g.rid) ? g.rid : null;
     if (!rid || !whole(g.packs, GIFT.packs) || !whole(g.tales, GIFT.tales) || !(g.packs + g.tales)) error = "amount"; else {
-      const all = g.to === "*", key = String(g.to || "").trim(), who = all ? null : await env.DB.prepare("SELECT b.sub_id, n.nick FROM binders b LEFT JOIN nicks n ON n.sub_id = b.sub_id WHERE b.sub_id = ?1 OR n.nick = ?2 COLLATE NOCASE").bind(subId(key) || "", key).first();
+      const all = g.to === "*", key = String(g.to || "").trim(), who = all ? null : await findReader(env, key);
       if (!all && !who) error = "nobody"; else {
         await env.DB.prepare("INSERT INTO gifts (sub_id, packs, tales, rid, sent_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(rid) DO NOTHING").bind(all ? "*" : who.sub_id, g.packs, g.tales, rid, new Date(now).toISOString()).run(); // the same request twice sends one gift
         sent = { to: all ? "everyone" : who.nick || "that reader", packs: g.packs, tales: g.tales }; } } }
   const { results: players } = await env.DB.prepare("SELECT n.nick FROM binders b JOIN nicks n ON n.sub_id = b.sub_id ORDER BY b.updated_at DESC LIMIT ?1").bind(500).all();
   const { results: gifts } = await env.DB.prepare("SELECT g.sub_id = '*' AS every, n.nick, g.packs, g.tales, g.sent_at AS at FROM gifts g LEFT JOIN nicks n ON n.sub_id = g.sub_id ORDER BY g.id DESC LIMIT ?1").bind(8).all();
   const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM binders WHERE ver > ?1").bind(0).first();
-  return { now, sent, error: error || undefined, desk: { n, players: players.map(p => p.nick), gifts: gifts.map(g => ({ to: g.every ? "Everyone" : g.nick || "A reader", packs: g.packs, tales: g.tales, day: dayKey(Date.parse(g.at)) })) } };
+  return { now, sent, reset, error: error || undefined, desk: { n, players: players.map(p => p.nick), gifts: gifts.map(g => ({ to: g.every ? "Everyone" : g.nick || "A reader", packs: g.packs, tales: g.tales, day: dayKey(Date.parse(g.at)) })) } };
 }
 const PATHS = ["me", "open", "swap", "start", "finish", "board", "nick", "guest", "admin"].map(p => "/api/" + p);
 
@@ -355,7 +389,9 @@ async function handleApi(request, env, path) {
   if (who.error) { console.error("binder check:", who.error); return reply({ error: "busy" }, 503); }
   if (!who.known) return reply({ error: "who" }, 401);
   if (path === "/api/board") return reply({ now, board: await boardFor(env, weekOf(day), sub) });
-  if (path === "/api/nick") return reply({ now, nick: await nickFor(env, sub, true), board: await boardFor(env, weekOf(day), sub) });
+  if (path === "/api/nick") { // no name in the request: a new made-up one
+    const t = body.name === undefined ? { name: await nickFor(env, sub, true) } : await setName(env, sub, body.name); if (t.error) return reply({ error: t.error }, 400);
+    return reply({ now, nick: t.name, board: await boardFor(env, weekOf(day), sub) }); }
   if (path === "/api/admin") return await isAdmin(env, sub) ? reply(await adminDesk(env, sub, body, now)) : reply({ error: "path" }, 404);
   const G = path === "/api/me" ? await guestRound(env, body.guest, now) : null;
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice

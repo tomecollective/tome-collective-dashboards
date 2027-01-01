@@ -22,8 +22,9 @@ const CONFIG = {
   STREAK: { pack: 5, foil: 7, rare: 15 },
   // The game and the weekly leaderboard. How it plays is in src/round.js.
   GAME: "Shot Clock",
-  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Bonus packs go by a player's highest place, once. First place also gets firstStory Storybook packs.
-  BOARD: { show: 25, firstStory: 1, packs: [{ to: 3, n: 3 }, { to: 10, n: 2 }, { to: 25, n: 1 }] },
+  // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Packs go by a player's highest place, once.
+  // For each place down to "to": bonus packs of five cards, then one-card packs, Storybook, legendary or rare.
+  BOARD: { show: 25, packs: [{ to: 1, packs: 3, tales: 1 }, { to: 3, packs: 2, legends: 1 }, { to: 10, packs: 1, rares: 1 }, { to: 25, packs: 1 }] },
   // Accounts (live site only). Where "Log in" sends people: the Tome page whose Play button carries their subscription.
   ACCOUNTS: false,            // build.py turns this on for the live site
   LOGIN_URL: "https://read.tomecollective.com/p/daily-pack",
