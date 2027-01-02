@@ -27,7 +27,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   points count for the score but not toward overtime, which takes 40 points, then 50, 50, 75 and 5 more each time after that.
 - **Shot Clock has two modes**, named in `MODES` (`src/config.js`): Top score mode, the timed game above with points, and Survival mode.
 - **Survival mode** is the daily challenge: 10 stages of 20 balls with no clock and no points, laid out from one seed a day that the Worker makes from its own secret, so
-  everyone gets the same run. Each stage is faster and has a twist (`TWISTS`), and later ones mix two. Three misses in one stage end the run. A miss is a
+  everyone gets the same run. Each stage after the first has a twist (`TWISTS`), and later ones mix two. Easy, medium and hard stages mix (`LEVELS`, with the speeds in `PACES`), and the last is the toughest. One bounce pad comes first, bank shots at stage 6, whistles, bricks and ice from stage 7, and two bounce pads from stage 9. Three misses in one stage end the run. A miss is a
   ball that gets past, or a whistle or brick in the net. Three tries a day. The run is saved after each stage and waits until midnight Central, on any device;
   leaving in the middle of a stage ends the try. The day's board goes by stage, then balls caught (the `score` column), then who got there first. Guests play practice runs.
   Raise `SURVIVAL.v` in `src/round.js` with any change that a run under way can't survive: that day starts over for everyone, and foils already earned stay.

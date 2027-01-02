@@ -1,7 +1,7 @@
 // The server's rules, with a real SQLite table and a clock we can move: node test/server.mjs
 import A from 'assert/strict'; import {DatabaseSync} from 'node:sqlite'; import fs from 'fs';
 import W,{serve,newRound,stepRound,newMoves,noteMove,packMoves} from '../worker/worker.mjs';
-const T0='2027-01-05T18:00:00Z'; let clock=Date.parse(T0); Date.now=()=>clock;
+const T0='2027-01-05T18:00:00Z'; let clock=Date.parse(T0); Date.now=()=>Math.round(clock);
 const id=n=>`sub_${String(n).repeat(8)}-1111-4111-8111-111111111111`,free=id(1),gone=id(2),paid=id(3),none=id(4),pid=n=>`sub_${String(n).padStart(8,'0')}-2222-4111-8111-111111111111`;
 const mk=(o={})=>{ const db=new DatabaseSync(':memory:'); db.exec(fs.readFileSync(new URL('../worker/migrations/0001_binders.sql',import.meta.url),'utf8')); for(const m of ['0002_shares','0003_survival']) db.exec(fs.readFileSync(new URL(`../worker/migrations/${m}.sql`,import.meta.url),'utf8')); const subs={[free]:{status:'active',tiers:[]},[gone]:{status:'inactive',tiers:['t']},[paid]:{status:'active',tiers:['t']}};
  const env={EXTRA_PACK_FOR:'paid',TOME_INTERNAL_TOKEN:'x',DB:{prepare:q=>({bind:(...v)=>{ const n=(q.match(/\?\d/g)||[]).reduce((m,x)=>Math.max(m,+x[1]),0); A.equal(v.length,n); return {first:async()=>db.prepare(q).get(...v)??null,all:async()=>({results:db.prepare(q).all(...v)}),run:async()=>({meta:{changes:Number(db.prepare(q).run(...v).changes)}})};}})},AUTH:{fetch:async r=>{ A.equal(r.headers.get('X-Tome-Internal'),'x'); const u=new URL(r.url).searchParams.get('sid'),s=subs[u]||(/-2222-/.test(u)&&{status:'active',tiers:[]}); return Response.json(s?{allowed:false,reason:'tier',...s}:{allowed:false,reason:'unknown',status:null}); }},...o}; env.db=db; return env; };
