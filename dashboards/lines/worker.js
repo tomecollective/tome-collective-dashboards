@@ -32,7 +32,7 @@
 //   STRONG  |edge| >= 2 x threshold      LEAN  |edge| >= threshold      COIN FLIP  below it
 // The 2026 WNBA backtest (122 games, Jul 28 - Sep 27) is in backtest-2026-wnba.md: read it before trusting a tier.
 
-import { teamAdjustment, addBoxScores, injuryProblem } from "./injuries.js";
+import { teamAdjustment, addBoxScores, injuryProblem, newTeam } from "./injuries.js";
 
 const BDL = "https://api.balldontlie.io";
 const LEAGUE = {
@@ -483,9 +483,20 @@ async function fetchInjuries(env) {
     return rec;
   } catch (e) { return saved; }
 }
+// Current teams, so a traded player leaves his old team on the day of the trade and not on his first game for the new one.
+// Read at most every 6 hours; a failed read keeps the last one.
+async function updateRosters(env) {
+  const saved = await env.LINES_KV.get("rosters:nba", "json");
+  if (saved && Date.now() - Date.parse(saved.at) < 6 * 36e5) return saved;
+  const rows = (await bdl(env, "nba", "players/active")).filter((p) => p.id != null && p.team);
+  if (rows.length < 300) return saved; // about 500 players are active; far fewer is a bad read
+  const rec = { at: new Date().toISOString(), team: Object.fromEntries(rows.map((p) => [p.id, abbr(p.team)])) };
+  await env.LINES_KV.put("rosters:nba", JSON.stringify(rec));
+  return rec;
+}
 async function loadInjuries(env, date) {
-  const [totals, feed] = await Promise.all([env.LINES_KV.get(boxKey(date), "json"), fetchInjuries(env)]);
-  return { totals, feed, problem: injuryProblem({ totals, feed, date, now: Date.now() }) };
+  const [totals, feed, rosters] = await Promise.all([env.LINES_KV.get(boxKey(date), "json"), fetchInjuries(env), env.LINES_KV.get("rosters:nba", "json")]);
+  return { totals, feed, elsewhere: newTeam(totals, rosters?.team), problem: injuryProblem({ totals, feed, date, now: Date.now() }) };
 }
 // One line a preview can print or a person can check: "MIN: Kuminga out -1.3, Edwards out -0.4".
 function injuryText(team, a) {
@@ -609,7 +620,7 @@ async function handleProjection(url, env) {
   const games = slate.filter((g) => !isExhibition(g, league)).map((g) => {
     // A manual adjust= for a team replaces the automatic one, so nobody is counted twice.
     const none = { side: 0, total: 0, players: [], unclear: [] };
-    const auto = (t) => (t in adjust ? { ...none, manual: adjust[t] } : teamAdjustment(inj.totals.teams[t], inj.feed.players, (id) => (inj.totals.now?.[id] && inj.totals.now[id] !== t ? inj.totals.now[id] : null)));
+    const auto = (t) => (t in adjust ? { ...none, manual: adjust[t] } : teamAdjustment(inj.totals.teams[t], inj.feed.players, (id) => inj.elsewhere(id, t)));
     const sides = inj && !inj.problem ? { home: auto(abbr(g.home_team)), away: auto(abbr(g.visitor_team)) } : null;
     const on = c.injuries === "on";
     const p = project(league, c, ratings, g, adjust, isPostseason(g), on ? sides : null);
@@ -619,7 +630,7 @@ async function handleProjection(url, env) {
     const L = lean(p, market, c, on && !!inj?.problem);
     let injuries = null;
     if (inj) {
-      injuries = { mode: c.injuries, applied: on && !!sides, as_of: inj.feed?.at || null, box_scores_through: inj.totals?.through || null, ...(inj.problem ? { problem: inj.problem } : {}) };
+      injuries = { mode: c.injuries, applied: on && !!sides, started: isFinal(g) || (g.period ?? 0) > 0, as_of: inj.feed?.at || null, box_scores_through: inj.totals?.through || null, ...(inj.problem ? { problem: inj.problem } : {}) };
       if (sides) {
         const w = on ? null : project(league, c, ratings, g, adjust, isPostseason(g), sides);
         Object.assign(injuries, { ...sides, text: `${injuryText(p.away, sides.away)}. ${injuryText(p.home, sides.home)}.` }, w ? { with_injuries: { projected_spread_home: w.projected_spread_home, projected_total: w.projected_total, lean: lean(w, market, c) } } : {});
@@ -1159,6 +1170,21 @@ async function mirrorProjectionGames(env, league, forDate, body, now) {
   }
   await env.ROUTINE_DB.batch(stmts);
 }
+// Both numbers as they stood before tip-off, for judging the injury adjustment later. The main mirror keeps refreshing through
+// the night, when the injury list already reflects who sat out. A game that has started keeps its last row from before.
+async function mirrorInjuryTest(env, date, body) {
+  const old = await env.ROUTINE_DB.prepare("SELECT body FROM feed_snapshots WHERE feed = 'lines.injury_test' AND league = 'nba' AND for_date = ?1").bind(date).first();
+  const games = old ? JSON.parse(old.body).games || {} : {};
+  let changed = 0;
+  for (const g of body.games || []) {
+    const w = g.injuries?.with_injuries;
+    if (!w || g.injuries.started) continue;
+    games[`${g.away}@${g.home}`] = { at: g.injuries.as_of, line: g.market ? [g.market.spread_home, g.market.total] : null, ours: [g.projected_spread_home, g.projected_total], with_injuries: [w.projected_spread_home, w.projected_total],
+      out: [...g.injuries.home.players.map((p) => [g.home, p.name, p.status, p.points]), ...g.injuries.away.players.map((p) => [g.away, p.name, p.status, p.points])] };
+    changed++;
+  }
+  if (changed) await mirrorFeed(env, "lines.injury_test", "nba", date, new Response(JSON.stringify({ games })));
+}
 async function mirrorToD1(env) {
   const today = centralDate(Date.now()), tomorrow = addDays(today, 1), yesterday = addDays(today, -1);
   const month = parseInt(today.slice(5, 7), 10);
@@ -1170,6 +1196,7 @@ async function mirrorToD1(env) {
       const res = await handleProjection(new URL(`https://tome-lines/api/lines/projection?league=${league}&date=${date}`), env);
       const r = await mirrorFeed(env, "lines.projection", league, date, res);
       if (r.ok) await mirrorProjectionGames(env, league, date, r.body, r.now);
+      if (r.ok && league === "nba") { try { await mirrorInjuryTest(env, date, r.body); } catch (e) { /* a test copy must never hold up the numbers */ } }
       return { feed: r.feed, league, date, ok: r.ok, status: r.status, games: r.body?.games?.length,
         ...(r.ok ? { no_line: (r.body.games || []).filter((g) => !/^\w+:draftkings/.test(g.market?.source || "")).length } : {}),
         ...(/^unavailable|last saved/.test(r.body?.market_source || "") ? { market_error: r.body.market_source } : {}) };
@@ -1199,7 +1226,7 @@ export default {
     // Finals for cards the nightly pass read too early (late games), so the ledger and the mirror below see them graded.
     try { await refreshPendingMarkets(env); } catch (e) { /* the next hourly run retries */ }
     // Yesterday's box scores, for the injury adjustment.
-    if (cfg(env, "nba").injuries !== "off" && MIRROR_MONTHS.nba.includes(new Date().getUTCMonth() + 1)) { try { await updateBoxTotals(env); } catch (e) { await env.LINES_KV.put("boxes:last_error", JSON.stringify({ at: new Date().toISOString(), error: e.message })); } }
+    if (cfg(env, "nba").injuries !== "off" && MIRROR_MONTHS.nba.includes(new Date().getUTCMonth() + 1)) for (const run of [updateBoxTotals, updateRosters]) { try { await run(env); } catch (e) { await env.LINES_KV.put("boxes:last_error", JSON.stringify({ at: new Date().toISOString(), step: run.name, error: e.message })); } }
     // Then copy today's numbers into D1 for the drafting routines (after ingest, so new cards are graded).
     if (env.ROUTINE_DB) { try { await mirrorToD1(env); } catch (e) { await env.LINES_KV.put("d1mirror:last", JSON.stringify({ at: new Date().toISOString(), error: e.message })); } }
   },

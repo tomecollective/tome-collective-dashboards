@@ -77,6 +77,17 @@ export function addBoxScores(totals, date, rows, abbr) {
   return totals;
 }
 
+// The team a player left `t` for, or null. He left if his last game was for another team, or if the current roster has him on a
+// team he hasn't played for yet (a trade before his first game). A roster that names a team he already played for is an old copy.
+export function newTeam(totals, roster) {
+  return (id, t) => {
+    const last = totals?.now?.[id];
+    if (last && last !== t) return last;
+    const r = roster?.[id];
+    return r && r !== t && !totals?.teams?.[r]?.players?.[id] ? r : null;
+  };
+}
+
 // Why the adjustment can't be trusted for this date, or null when it can.
 export function injuryProblem({ totals, feed, date, now }, k = INJURY) {
   if (!totals?.through) return "no box scores yet";
