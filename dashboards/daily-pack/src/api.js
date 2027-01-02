@@ -27,7 +27,7 @@ const seen = new Map();
 /* The leaderboard: everyone's best score of each day this week, highest first. Equal scores share a place. */
 const BOARD_SQL = `WITH t AS (SELECT sub_id, day, score, 0 AS stage, RANK() OVER (ORDER BY score DESC) AS place, COUNT(*) OVER () AS n FROM rounds WHERE week = ?1)
   SELECT t.sub_id, t.day, t.score, t.stage, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, t.day, nicks.nick LIMIT 80`;
-/* Survival's board is for one day: the stage reached, then the score, then whoever got there first. */
+/* Survival's board is for one day: the stage reached, then the balls caught, then whoever got there first. */
 const DAY_SQL = BOARD_SQL.replace("0 AS stage", "stage").replace("ORDER BY score DESC", "ORDER BY stage DESC, score DESC, at, sub_id").replace("FROM rounds WHERE week", "FROM survival WHERE day");
 async function boardFor(env, key, sub, daily) { // key: the week, or the day for Survival
   const { results } = await env.DB.prepare(daily ? DAY_SQL : BOARD_SQL).bind(key, CONFIG.BOARD.show, sub || "").all();
@@ -139,7 +139,7 @@ const quietly = async (what, p) => { try { return await p(); } catch (e) { conso
 const inBinder = s => s.own.join("").split("1").length - 1;
 const shareWords = s => s.kind === "binder" ? { title: `${theirs(s.name || "A reader")} ${CONFIG.GAME_NAME} binder is ${fullness(inBinder(s))}% full`, about: `${inBinder(s)} of ${CARD_IDS.length} cards collected in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
   : s.kind === "card" ? { title: `${s.name} ${rarityOf(s.item) === "secret" ? "earned" : "pulled"} ${titleOf(s.item)}`, about: `${tierOf(s.item, s.foil)} card in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
-  : s.mode === "survival" ? { title: `${s.name || PLAYER} ${s.lev > SURVIVAL.stages ? `cleared all ${SURVIVAL.stages} stages` : `reached stage ${s.lev}`} in ${CONFIG.GAME} Survival`, about: `${s.day ? "Everyone gets the same run each day. " : ""}Survival is a free arcade game from Tome Collective.`, ask: "Every stage has its own twist, and three misses in one stage end the run. See how far you get.", go: "#survival" }
+  : s.mode === "survival" ? { title: `${s.name || PLAYER} ${s.lev > SURVIVAL.stages ? `cleared all ${SURVIVAL.stages} stages` : `reached stage ${s.lev}`} in ${CONFIG.GAME} ${MODES.survival}`, about: `${s.day ? "Everyone gets the same run each day. " : ""}${CONFIG.GAME} is a free arcade game from Tome Collective.`, ask: "Every stage has its own twist, and three misses in one stage end the run. See how far you get.", go: "#survival" }
   : { title: `${s.name || PLAYER} scored ${num3(s.score)} on ${CONFIG.GAME}`, about: `${CONFIG.GAME} is a free arcade game from Tome Collective.`, ask: "Catch the basketballs, beat the clock and see how you do.", go: "#play" };
 function sharePage(s, code, origin) {
   const w = shareWords(s), t = esc(w.title), at = `${origin}/s/${code}`, tag = (k, v) => `<meta ${k.startsWith("og:") ? "property" : "name"}="${k}" content="${esc(v)}">`;
@@ -186,7 +186,7 @@ async function handleApi(request, env, path) {
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice
     const row = await env.DB.prepare("SELECT state, ver FROM binders WHERE sub_id = ?1").bind(sub).first();
     let write = !row, result = null, seed = null, played = null, moved = 0; const S = row ? JSON.parse(row.state) : freshState(day);
-    if (moveCards(S)) write = true;
+    if (moveCards(S)) write = true; if (newRules(S)) write = true;
     const live = S.live && now - S.live.at < 36e5 && (S.live.day === day || dayKey(now - LATE) === S.live.day) ? S.live : null; // the round being played
     if (path === "/api/finish" && live && body.seed === live.seed) { // replay it: the score is worked out here, never sent by the page
       const R = replay(live.seed, body.moves, live.day), quick = R && R.t / HOOP.tps * 1000 > now - live.at + 3000; // longer than the time that has passed

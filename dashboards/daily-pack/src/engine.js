@@ -101,15 +101,17 @@ function openPack(S, kind, rnd = Math.random) {
 function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; const up = score > r.best; if (up) r.best = S.week.days[d] = score; S.stats.best = Math.max(S.stats.best, score); return up; }
 /* Survival is the daily challenge. Everyone gets the same run that day and a few tries at it. A try is used when its first stage starts. The board counts how far someone got, and every cleared stage is banked at once,
    so a run can stop between two stages and go on later that day, on any device. Clearing enough stages brings a foil pack once that day, and after midnight the day's top places get one more.
-   n: tries used. s: how far each one got, [stage, score]. run: the try being played, and at: when its current stage began, or 0 between stages. */
-const freshDaily = d => ({ d, n: 0, s: [], best: null, clear: false });
+   n: tries used. s: how far each one got, [stage, balls caught]. run: the try being played, and at: when its current stage began, or 0 between stages. */
+const freshDaily = d => ({ d, v: SURVIVAL.v, n: 0, s: [], best: null, clear: false });
 const dailyOf = S => S.daily && S.daily.d === S.today.d ? S.daily : freshDaily(S.today.d);
 const triesLeft = S => Math.max(0, CONFIG.DAILY.tries - dailyOf(S).n);
-const further = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); // the stage first, then the score
+const further = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); // the stage first, then the balls caught
+/* When the rules of the run change in the middle of a day, that day starts over: a run under way can't go on, and everyone gets their tries back. A foil pack already earned stays earned. */
+function newRules(S) { let w = false; if (S.run && S.run.v !== SURVIVAL.v) { S.run = null; w = true; } if (S.daily && S.daily.v !== SURVIVAL.v) { S.daily = { ...freshDaily(S.daily.d), clear: S.daily.clear }; w = true; } return w; }
 const runNow = S => S.run && S.run.d === S.today.d ? S.run : null;
-function startRun(S, id, now) { const D = dailyOf(S); if (D.n >= CONFIG.DAILY.tries) return false; D.n++; D.s[D.n - 1] = null; S.daily = D; S.run = { id, d: D.d, n: D.n, ...carryOf({}), at: now }; return true; }
+function startRun(S, id, now) { const D = dailyOf(S); if (D.n >= CONFIG.DAILY.tries) return false; D.n++; D.s[D.n - 1] = null; S.daily = D; S.run = { id, v: SURVIVAL.v, d: D.d, n: D.n, ...carryOf({}), at: now }; return true; }
 function endStage(S, R) { // R: the stage as it was played. Cleared, the run waits for the next one. Anything else ends it. One that ends just after midnight still counts for the day it began
-  const run = S.run, D = S.daily && S.daily.d === run.d ? S.daily : S.dayDue && S.dayDue.d === run.d ? S.dayDue : null; S.run = R.cleared && !R.done ? { id: run.id, d: run.d, n: run.n, ...carryOf(R), lev: R.lev + 1, at: 0 } : null; if (!D) return { up: false, foil: false };
+  const run = S.run, D = S.daily && S.daily.d === run.d ? S.daily : S.dayDue && S.dayDue.d === run.d ? S.dayDue : null; S.run = R.cleared && !R.done ? { id: run.id, v: run.v, d: run.d, n: run.n, ...carryOf(R), lev: R.lev + 1, at: 0 } : null; if (!D) return { up: false, foil: false };
   const at = [stageOf(R), R.score], up = further(at, D.best), foil = !D.clear && at[0] > CONFIG.DAILY.clear; D.s[run.n - 1] = at; if (up) D.best = at; if (foil) { D.clear = true; S.foilPack = (S.foilPack || 0) + 1; }
   if (further(at, S.stats.surv)) S.stats.surv = at; return { up, foil };
 }

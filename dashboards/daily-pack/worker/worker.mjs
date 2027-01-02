@@ -29,7 +29,7 @@ const CONFIG = {
   // Survival, the daily challenge. Everyone gets the same run that day. tries: how many count. clear: clear this many stages for a foil pack, once a day.
   // top: this many places on the day's board get one more after midnight, and so do the day's best Shot Clock scores from clockFrom on. most: how many of those one player can get for one day.
   // The stages themselves are SURVIVAL in src/round.js.
-  DAILY: { tries: 3, clear: 2, top: 3, clockFrom: "2027-01-04", most: 1 },
+  DAILY: { tries: 3, clear: 1, top: 3, clockFrom: "2027-01-04", most: 1 },
   // High scores from before this day don't count. Shot Clock went from 15-second quarters to 10 the night before.
   SCORES_FROM: "2027-01-01",
   // Sharing a score or a card (live site only). The link's page is /s/<code> and its preview is a picture drawn in src/share.js. Nothing is given for sharing or posting.
@@ -42,6 +42,7 @@ const CONFIG = {
   JOIN_URL: "https://read.tomecollective.com/subscribe",
   SHOW_TEST_TOOLS: true,      // set to false (or delete the marked block) before this goes public
 };
+const MODES = { clock: "Top score mode", survival: "Survival mode" }; // the two ways to play Shot Clock
 const RARITIES = ["base", "uncommon", "rare", "legendary"];
 const RARITY = {
   base:      { label: "Base",       color: "#F4E3B5", pips: 1 },
@@ -215,15 +216,17 @@ function openPack(S, kind, rnd = Math.random) {
 function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; const up = score > r.best; if (up) r.best = S.week.days[d] = score; S.stats.best = Math.max(S.stats.best, score); return up; }
 /* Survival is the daily challenge. Everyone gets the same run that day and a few tries at it. A try is used when its first stage starts. The board counts how far someone got, and every cleared stage is banked at once,
    so a run can stop between two stages and go on later that day, on any device. Clearing enough stages brings a foil pack once that day, and after midnight the day's top places get one more.
-   n: tries used. s: how far each one got, [stage, score]. run: the try being played, and at: when its current stage began, or 0 between stages. */
-const freshDaily = d => ({ d, n: 0, s: [], best: null, clear: false });
+   n: tries used. s: how far each one got, [stage, balls caught]. run: the try being played, and at: when its current stage began, or 0 between stages. */
+const freshDaily = d => ({ d, v: SURVIVAL.v, n: 0, s: [], best: null, clear: false });
 const dailyOf = S => S.daily && S.daily.d === S.today.d ? S.daily : freshDaily(S.today.d);
 const triesLeft = S => Math.max(0, CONFIG.DAILY.tries - dailyOf(S).n);
-const further = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); // the stage first, then the score
+const further = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); // the stage first, then the balls caught
+/* When the rules of the run change in the middle of a day, that day starts over: a run under way can't go on, and everyone gets their tries back. A foil pack already earned stays earned. */
+function newRules(S) { let w = false; if (S.run && S.run.v !== SURVIVAL.v) { S.run = null; w = true; } if (S.daily && S.daily.v !== SURVIVAL.v) { S.daily = { ...freshDaily(S.daily.d), clear: S.daily.clear }; w = true; } return w; }
 const runNow = S => S.run && S.run.d === S.today.d ? S.run : null;
-function startRun(S, id, now) { const D = dailyOf(S); if (D.n >= CONFIG.DAILY.tries) return false; D.n++; D.s[D.n - 1] = null; S.daily = D; S.run = { id, d: D.d, n: D.n, ...carryOf({}), at: now }; return true; }
+function startRun(S, id, now) { const D = dailyOf(S); if (D.n >= CONFIG.DAILY.tries) return false; D.n++; D.s[D.n - 1] = null; S.daily = D; S.run = { id, v: SURVIVAL.v, d: D.d, n: D.n, ...carryOf({}), at: now }; return true; }
 function endStage(S, R) { // R: the stage as it was played. Cleared, the run waits for the next one. Anything else ends it. One that ends just after midnight still counts for the day it began
-  const run = S.run, D = S.daily && S.daily.d === run.d ? S.daily : S.dayDue && S.dayDue.d === run.d ? S.dayDue : null; S.run = R.cleared && !R.done ? { id: run.id, d: run.d, n: run.n, ...carryOf(R), lev: R.lev + 1, at: 0 } : null; if (!D) return { up: false, foil: false };
+  const run = S.run, D = S.daily && S.daily.d === run.d ? S.daily : S.dayDue && S.dayDue.d === run.d ? S.dayDue : null; S.run = R.cleared && !R.done ? { id: run.id, v: run.v, d: run.d, n: run.n, ...carryOf(R), lev: R.lev + 1, at: 0 } : null; if (!D) return { up: false, foil: false };
   const at = [stageOf(R), R.score], up = further(at, D.best), foil = !D.clear && at[0] > CONFIG.DAILY.clear; D.s[run.n - 1] = at; if (up) D.best = at; if (foil) { D.clear = true; S.foilPack = (S.foilPack || 0) + 1; }
   if (further(at, S.stats.surv)) S.stats.surv = at; return { up, foil };
 }
@@ -280,16 +283,16 @@ const HOOP = { tps: 60, line: .86, speed: 2.6, half: .125, clean: .098, rim: .16
    swish: a ball that drops in within this much of the middle on its first touch brings "extra" more.
    In a set with these, swish and off-the-rim points go on the score but not toward the next overtime, or a strong round would never end. */
 const SCORING = [
-  { from: "", basket: 2, gold: 3, need: () => 50 }, // off the rim paid the same as a clean catch
+  { from: "", basket: 2, gold: 3, swish: .03, extra: 0, need: () => 50 }, // off the rim paid the same as a clean catch, and a swish was only for show
   { from: "2027-01-04", basket: 2, gold: 3, board: 1, swish: .03, extra: 2, late: { ot: 3, basket: 3, gold: 4, board: 2 }, need: n => n < 3 ? [40, 50, 50][n] : 75 + 5 * (n - 3) }, // the 1st costs 40, the 2nd and 3rd 50, the 4th 75, then 5 more each time
 ];
-const scoringFor = (day, mode) => day === undefined || (mode === "survival" && day < SCORING[1].from) ? SCORING[mode === "survival" && day ? 1 : SCORING.length - 1] : SCORING.filter(s => s.from <= day).at(-1); // Survival came in with the second set, so it never used the first
+const scoringFor = day => day === undefined ? SCORING.at(-1) : SCORING.filter(s => s.from <= day).at(-1);
 function paysFor(R, i) { const s = R.s, p = s.late && R.mode === "clock" && overtimeNo(R) >= s.late.ot ? s.late : s; return i.hop && p.board ? p.board : i.k === "gold" ? p.gold : p.basket; }
-/* Survival: 10 stages of 10 balls with no clock. Miss 3 in one stage and the run is over; a new stage starts the count again. Each stage is played, and checked, by itself, so a run can stop between two and go on later. Clearing the last one finishes the run. A whistle or a brick in the net is a miss too, and ice only freezes the hoop.
+/* Survival: 10 stages of 20 balls with no clock. Miss 3 in one stage and the run is over; a new stage starts the count again. Each stage is played, and checked, by itself, so a run can stop between two and go on later. Clearing the last one finishes the run. A whistle or a brick in the net is a miss too, and ice only freezes the hoop.
    Stage 1 is plain. Stages 2 to 5 bring one twist each, in an order the day's seed decides, and later ones mix two. Every stage is faster than the last.
-   Catches pay the newest points above without the overtime ones, and streaks pay the same bonus. gold: how many of every ten balls are gold.
-   fall: ticks to reach the rim. gap: ticks between balls. rest: the pause for the title card. small: how wide the small rim is. */
-const SURVIVAL = { stages: 10, balls: 10, gold: 2, misses: 3, fall: 165, gap: 84, faster: .88, rest: 80, small: .7, longest: 60 * 90 };
+   There are no points here: R.score is simply how many balls were caught, and the board goes by the stage first. cross: how many balls of a stage cut across the court on their way down.
+   fall: ticks to reach the rim. gap: ticks between balls. rest: the pause for the title card. small: how wide the small rim is. v: goes up whenever a change here means a run under way can't go on. */
+const SURVIVAL = { v: 2, stages: 10, balls: 20, cross: 4, misses: 3, fall: 165, gap: 84, faster: .88, rest: 80, small: .7, longest: 60 * 90 };
 const TWISTS = { speed: "Speed", hazards: "Obstacles", small: "Small rim", bounce: "Bouncing balls" }; // take one out here to switch it off
 /* The pace of each stretch: ticks to fall, ticks between drops, then the share of whistles, bricks and ice. The fifth one is the last five seconds, and overtimes speed up from there.
    Everything but gold falls straight down until overtime. From then on things slant and wiggle, more so in each one. */
@@ -303,7 +306,7 @@ const paceNo = R => R.mode === "survival" ? Math.min(4, R.lev) : R.t >= LAST - H
 const seedNo = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 function dice(R) { R.r = R.r + 0x6D2B79F5 | 0; let t = Math.imul(R.r ^ R.r >>> 15, 1 | R.r); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
 const newRound = (seed, day, mode, from) => { // from: where a Survival run stands, the stage and what came before it
-  const s = scoringFor(day, mode), live = mode === "survival"; return { mode: live ? "survival" : "clock", s, lev: 0, miss: 0, size: 1, plan: [], from: 0, pads: [], cost: s.need(0), r: seedNo(seed) | 0, seed: seedNo(seed), t: 0, end: live ? SURVIVAL.longest : LAST, x: .5, cold: 0, items: [], next: 40, mark: s.need(0), score: 0, extra: 0, ot: 0, streak: 0, top: 0, runs: 0, caught: 0, boards: 0, over: false, ev: [], ...(live && from && carryOf(from)) }; };
+  const s = scoringFor(day), live = mode === "survival"; return { mode: live ? "survival" : "clock", s, lev: 0, miss: 0, size: 1, plan: [], from: 0, pads: [], cost: s.need(0), r: seedNo(seed) | 0, seed: seedNo(seed), t: 0, end: live ? SURVIVAL.longest : LAST, x: .5, cold: 0, items: [], next: 40, mark: s.need(0), score: 0, extra: 0, ot: 0, streak: 0, top: 0, runs: 0, caught: 0, boards: 0, over: false, ev: [], ...(live && from && carryOf(from)) }; };
 const carryOf = r => Object.fromEntries(["lev", "score", "streak", "top", "runs", "caught", "boards", "extra"].map(k => [k, r[k] || 0]));
 const swing = v => { v %= 2; return v < 1 ? 4 * v * (1 - v) : -4 * (v - 1) * (2 - v); };
 const placeOf = (i, t) => { const u = (t - i.t0) / i.T, k = Math.min(u, 1), x = i.sx + (i.lx - i.sx) * k; // u reaches 1 at the rim
@@ -355,9 +358,9 @@ function layStage(seed, L) {
       if (!fair([...set, b])) { if (++miss % 12 === 0) at += Math.max(3, gap * .2); continue; }
       if (L > 5) { const wild = Math.min(.8, .1 * (L - 4)); if (dice(d) < wild) b.sx = Math.max(.06, Math.min(.94, b.lx + (dice(d) - .5) * .7)); if (dice(d) < wild) b.w = (.05 + dice(d) * .06) * (b.lx < .2 || b.lx > .8 ? .5 : 1); }
       set.push(b); n++; at += gap * (.88 + dice(d) * .24); }
-  if (has("hazards")) { const end = at, kinds = ["whistle", "brick", "ice"]; for (let n = 0, want = Math.min(10, 5 + (L >> 1)), go = 0; n < want && go < 200; go++) { const T = fall * (.9 + dice(d) * .2), a = Math.round(dice(d) * end), k = n < 3 ? kinds[n] : kinds[Math.floor(dice(d) * 3)], lx = .1 + dice(d) * .8, land = a + T;
+  if (has("hazards")) { const end = at, kinds = ["whistle", "brick", "ice"]; for (let n = 0, want = Math.min(20, 10 + L), go = 0; n < want && go < 400; go++) { const T = fall * (.9 + dice(d) * .2), a = Math.round(dice(d) * end), k = n < 3 ? kinds[n] : kinds[Math.floor(dice(d) * 3)], lx = .1 + dice(d) * .8, land = a + T;
       if (set.every(i => Math.abs(i.land - land) > (i.k === "ball" ? 18 : 10) || (i.k === "ball" && Math.abs(i.lx - lx) > HOOP.clean * 2 + .03))) { set.push({ k, at: a, T, land, lx, sx: lx, w: 0, n: 2 }); n++; } } } // never on top of a ball, or where the hoop has to be for one
-  for (const i of shuffled(set.filter(i => i.k === "ball"), d).slice(0, V.gold)) { i.k = "gold"; if (!i.path) i.sx = i.lx < .5 ? Math.min(.96, i.lx + .42 + dice(d) * .4) : Math.max(.04, i.lx - .42 - dice(d) * .4); } // they cut across the court here too
+  if (!pads.length) for (const i of shuffled(set.filter(i => i.k === "ball"), d).slice(0, V.cross)) { i.sx = i.lx < .5 ? Math.min(.96, i.lx + .42 + dice(d) * .4) : Math.max(.04, i.lx - .42 - dice(d) * .4); }
   for (const i of set) i.a = dice(d) * 6 - 3; return { tw, size, pads, set: set.sort((a, b) => a.at - b.at || a.lx - b.lx) };
 }
 function startStage(R, L) { const P = layStage(R.seed, L); R.lev = L; R.miss = 0; R.tw = P.tw; R.size = P.size; R.pads = P.pads; R.plan = P.set; R.from = R.t + SURVIVAL.rest; R.balls = []; R.cold = 0; R.ev.push({ k: "stage", n: L + 1, tw: P.tw }); }
@@ -378,8 +381,8 @@ function stepRound(R, want) { // one sixtieth of a second
     if (!good(i)) { i.done = true; if (d >= HOOP.clean * R.size) continue; i.hit = true; const c = live ? 0 : Math.min(R.score, HOOP.cost[i.k]), was = R.streak; R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true, was }); if (live && i.k !== "ice") strike(R, i.lx, i.k); continue; }
     if (d >= HOOP.clean * R.size && d < HOOP.rim * R.size && i.hop < HOOP.hops) { bounce(R, i, off); continue; }
     i.done = true; if (d >= HOOP.clean * R.size) { R.ev.push({ k: "miss", x: i.lx, was: R.streak }); R.streak = 0; if (live) { R.balls.push(0); strike(R, i.lx, "miss"); } continue; }
-    const swish = !i.hop && !!R.s.swish && d < R.s.swish * R.size, more = swish ? R.s.extra : 0, pts = paysFor(R, i) + more; R.extra += more + (i.hop && R.s.board ? pts : 0); i.hit = true; if (live) R.balls.push(1); R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0, ...(swish && { swish }) });
-    if (R.streak % HOOP.run === 0) { R.score += HOOP.runPays; R.runs++; R.ev.push({ k: "run", n: R.streak, pts: HOOP.runPays }); }
+    const swish = !i.hop && d < R.s.swish * R.size, more = swish && !live ? R.s.extra : 0, pts = live ? 1 : paysFor(R, i) + more; R.extra += more + (i.hop && R.s.board ? pts : 0); i.hit = true; if (live) R.balls.push(1); R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0, ...(swish && { swish }) });
+    if (R.streak % HOOP.run === 0) { const pays = live ? 0 : HOOP.runPays; R.score += pays; R.runs++; R.ev.push({ k: "run", n: R.streak, pts: pays }); }
     if (!live && R.score - R.extra >= R.mark) { R.ot++; R.cost = R.s.need(R.ot); R.mark += R.cost; R.end += HOOP.more * HOOP.tps; R.ev.push({ k: "time" }); } }
   R.items = R.items.filter(i => !i.hit && R.t - i.t0 < i.T * 1.3);
   if (R.over || R.t >= R.end || (!live && R.t >= LONGEST)) R.over = true; else if (live) return R; else if (quarterOf4(R) + overtimeNo(R) !== q0) R.ev.push({ k: "quarter", n: quarterOf4(R) + Math.max(0, overtimeNo(R) - 1) }); else if (R.t === LAST - HOOP.rush * HOOP.tps) R.ev.push({ k: "rush" });
@@ -428,7 +431,7 @@ const leg = (x, y, p, w = 16, h = 184) => P(`M${x} ${y} L${x + 2} ${h - 8} H${x 
 
 const DRAW = {
   bos: p => limb("M102 110 Q104 156 132 186", p.d, 7) + [45, 135, 225, 315].map(r => T(`rotate(${r} 100 88)`, P("M100 88 Q62 66 66 34 Q72 12 100 26 Q128 12 134 34 Q138 66 100 88Z", p.a) + shine("M76 44 Q75 28 88 28 Q80 36 82 50Z") + L("M100 80V46", p.b, 5))).join("") + E(100, 88, 6, 6, p.b, 4),
-  bkn: p => R(34, 14, 132, 92, 9, p.a) + R(70, 42, 60, 46, 4, "none", 5) + R(92, 88, 16, 20, 3, p.d) + L("M58 112 L74 182M78 118 L88 186M100 120V188M122 118 L112 186M142 112 L126 182M60 124 L88 186M82 120 L126 176M118 120 L74 176M140 124 L112 186M64 142 H136M70 162H130", INK, 10) + L("M58 112 L74 182M78 118 L88 186M100 120V188M122 118 L112 186M142 112 L126 182M60 124 L88 186M82 120 L126 176M118 120 L74 176M140 124 L112 186M64 142 H136M70 162H130", "#fff", 4.500) + E(100, 112, 48, 11, "none", 15) + `<ellipse cx="100" cy="112" rx="48" ry="11" fill="none" stroke="${p.c}" stroke-width="7"/>`,
+  bkn: p => R(34, 14, 132, 92, 9, p.a) + R(70, 42, 60, 46, 4, "none", 5) + R(92, 88, 16, 20, 3, p.d) + NETS(100, 112, .89, "back") + `<path d="M52 112A48 11 0 0 1 148 112" fill="none" stroke="${INK}" stroke-width="15"/><path d="M52 112A48 11 0 0 1 148 112" fill="none" stroke="${p.c}" stroke-width="7"/>` + NETS(100, 112, .89, "front") + `<path d="M52 112A48 11 0 0 0 148 112" fill="none" stroke="${INK}" stroke-width="15" stroke-linecap="round"/><path d="M52 112A48 11 0 0 0 148 112" fill="none" stroke="${p.c}" stroke-width="7" stroke-linecap="round"/>`,
   nyc: p => limb("M100 56 Q98 34 112 18", p.d, 6) + P("M104 46 Q112 16 154 18 Q148 52 104 46Z", p.c) + L("M112 40 Q126 30 142 26", INK, 3) + P("M100 58 Q70 38 42 56 Q16 80 28 128 Q42 182 78 186 Q92 186 100 180 Q108 186 122 186 Q158 182 172 128 Q184 80 158 56 Q130 38 100 58Z", p.a)
     + `<path d="M34 142 V128 H46 V112 H58 V126 H66 V98 H72 L77 86 L82 98 H86 V120 H93 V84 H97 L100 62 L103 84 H107 V112 H116 V96 H130 V122 H138 V106 H150 V126 H164 L160 148 Q148 184 122 184 Q108 184 100 178 Q92 184 78 184 Q48 182 34 142Z" fill="${p.b}"/>` + `<path d="M100 58 Q70 38 42 56 Q16 80 28 128 Q42 182 78 186 Q92 186 100 180 Q108 186 122 186 Q158 182 172 128 Q184 80 158 56 Q130 38 100 58Z" fill="none" ${S5}/>` + shine("M40 100 Q36 74 56 66 Q48 80 50 98Z"),
   phi: p => limb("M100 168V182", p.d, 8) + E(100, 184, 13, 11, p.d) + R(28, 16, 144, 26, 8, p.d) + L("M44 29H72M86 24H112M130 31H152", INK, 2.500) + R(84, 38, 32, 20, 5, p.a)
@@ -605,7 +608,7 @@ const titleGlass = (y, cols) => [0, 1, 2, 3].map(i => pane(`M${15 + i * 55} ${y}
 const GLASS = {
   bos: () => { const g = ["#2FBF5B", "#7FE07A", "#23A24E", "#98E88A"]; return [45, 135, 225, 315].map((a, i) => T(`rotate(${a} 100 88)`, cutGlass("M100 88 Q62 66 66 34 Q72 12 100 26 Q128 12 134 34 Q138 66 100 88Z", [["M50 0H100V90H50Z", g[i % 2 * 2]], ["M100 0H150V90H100Z", g[i % 2 * 2 + 1]], ["M50 50L100 26L100 62Z", g[3]]], 5))).join("") + E(100, 88, 9, 9, "#FFE27A", 5); },
   bkn: () => cutGlass("M34 14H166V106H34Z", [["M34 14H78V60H34Z", "#DDF3FF"], ["M78 14H122V40H78Z", "#FFFFFF"], ["M122 14H166V60H122Z", "#CBEAFB"], ["M34 60H78V106H34Z", "#BFE3F8"], ["M78 40H122V106H78Z", "#F4FBFF"], ["M122 60H166V106H122Z", "#E4F5FF"]], 4) + L("M70 92V42H130V92", "#E8432E", 5)
-    + L("M58 112 L74 182M78 118 L88 186M100 120V188M122 118 L112 186M142 112 L126 182M60 124 L88 186M82 120 L126 176M118 120 L74 176M140 124 L112 186M64 142 H136M70 162H130", LEAD, 10) + L("M58 112 L74 182M78 118 L88 186M100 120V188M122 118 L112 186M142 112 L126 182M60 124 L88 186M82 120 L126 176M118 120 L74 176M140 124 L112 186M64 142 H136M70 162H130", "#FFFFFF", 4.500)
+    + [["back", "#BFE3F8", 7, 3], ["front", "#FFFFFF", 9, 4.500]].map(([part, c, lead, w]) => L(netPath(100, 114, .89, part), LEAD, lead) + L(netPath(100, 114, .89, part), c, w)).join("")
     + ball(100, 80, 29, "#FF9A2E", .8) + L("M52 112Q100 134 148 112", LEAD, 15) + L("M52 112Q100 134 148 112", "#FF5A36", 7),
   nyc: () => came("M100 56 Q98 34 108 20", "#8A5A2C", 6) + cutGlass("M104 46 Q112 16 158 16 Q150 54 104 46Z", [["M100 50L160 12H100Z", "#8EE06A"], ["M100 50L160 12V60H100Z", "#35B04A"]], 5)
     + cutGlass("M100 58 Q70 38 42 56 Q16 80 28 128 Q42 182 78 186 Q92 186 100 180 Q108 186 122 186 Q158 182 172 128 Q184 80 158 56 Q130 38 100 58Z", [["M0 30H64Q38 90 62 200H0Z", "#C4152F"], ["M64 30H100V122H48Q48 76 64 30Z", "#FF5A5F"], ["M48 122H100V200H62Q50 160 48 122Z", "#E62E40"], ["M100 30H138Q154 80 152 122H100Z", "#F0384A"], ["M100 122H152Q150 160 138 200H100Z", "#FF6B62"], ["M138 30H200V200H138Q166 110 138 30Z", "#A80F2C"], ["M36 92Q34 68 56 62Q54 84 50 104Z", "#FFC2B8"]], 5),
@@ -719,11 +722,11 @@ const poster = (defs, art, x, pad, color, logo) => `<svg xmlns="http://www.w3.or
 const PLAYER = "Guest player"; // someone who isn't logged in has no leaderboard name
 function scorePoster({ name, score, top, ot, mode, lev, day }, logo) { // Survival lights up the stage instead of the score
   const surv = mode === "survival", won = surv && lev > SURVIVAL.stages, lit = surv ? Math.min(lev, SURVIVAL.stages) : score;
-  const nm = name || PLAYER, px = shrink("t", nm, 455, 64), lines = surv ? [`${num3(score)} point${score === 1 ? "" : "s"}`, day ? `Run of ${new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}` : "Practice run"] : [top > 1 ? `${num3(top)} catches in a row` : "", ot ? `${ot} overtime${ot > 1 ? "s" : ""}` : ""].filter(Boolean), digits = String(lit).length, h = surv ? 128 : digits > 4 ? 110 : 150;
+  const nm = name || PLAYER, px = shrink("t", nm, 455, 64), lines = surv ? [MODES.survival, `${num3(score)} ball${score === 1 ? "" : "s"} caught`, day ? `Run of ${new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}` : "Practice run"] : [top > 1 ? `${num3(top)} catches in a row` : "", ot ? `${ot} overtime${ot > 1 ? "s" : ""}` : ""].filter(Boolean), digits = String(lit).length, h = surv ? 128 : digits > 4 ? 110 : 150;
   return poster(`<radialGradient id="pa" gradientUnits="userSpaceOnUse" cx="350" cy="220" r="760"><stop offset="0" stop-color="#6a1747"/><stop offset=".5" stop-color="#2a0b20"/><stop offset="1" stop-color="#08060a"/></radialGradient><linearGradient id="ph" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="500"><stop offset="0" stop-color="#ffd9ec"/><stop offset=".5" stop-color="#ff5bab"/><stop offset="1" stop-color="#a5225f"/></linearGradient><filter id="pg" filterUnits="userSpaceOnUse" x="0" y="0" width="720" height="600"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`,
     `<rect width="1200" height="600" fill="url(#pa)"/>${LATTICE}<g fill="none" stroke="url(#ph)" stroke-linecap="round" stroke-linejoin="round" filter="url(#pg)"><rect x="66" y="52" width="568" height="306" rx="26" fill="#ff5bab" fill-opacity=".13" stroke-width="9"/><path d="M150 330L236 90M196 330L282 90" stroke-width="4" opacity=".28"/><path d="${leds(lit, 350, surv ? 130 : 98 + (150 - h) / 2, h)}" stroke="#fff0f7" stroke-width="${h / 6}"/>
 <path d="${netPath(350, 384, 1.86, "all")}" stroke-width="4" opacity=".8"/><path d="M248 384A102 21 0 0 1 452 384" stroke-width="9" opacity=".7"/><circle cx="350" cy="334" r="52" fill="#2a0b1e" stroke="#ffd9ec" stroke-width="7"/><path d="M298 334H402M350 282V386M314 298Q340 334 314 370M386 298Q360 334 386 370" stroke="#ffd9ec" stroke-width="5"/><path d="M248 384A102 21 0 0 0 452 384" stroke-width="14"/></g>${spark(662, 70, 26, "#ffc3e0")}${spark(70, 440, 13, "#ff5bab")}
-${surv ? say1(350, 108, 34, "m", "#ffc3e0", won ? "ALL CLEAR" : "STAGE", 'text-anchor="middle" letter-spacing="5"') : ""}${say1(700, 105, 46, "m", "#ff9dcc", mode === "survival" ? "SURVIVAL" : "SHOT CLOCK", 'letter-spacing="2.76"')}${say1(698, 140 + .9075 * px, px, "t", "#fff", nm)}${lines.map((t, i) => say1(700, 276.8 + i * 57.2, 44, "f", "#ffe3f0", t)).join("")}`, 700, 30, "#ffc3e0", logo);
+${surv ? say1(350, 108, 34, "m", "#ffc3e0", won ? "ALL CLEAR" : "STAGE", 'text-anchor="middle" letter-spacing="5"') : ""}${say1(700, 105, 46, "m", "#ff9dcc", "SHOT CLOCK", 'letter-spacing="2.76"')}${say1(698, 140 + .9075 * px, px, "t", "#fff", nm)}${lines.map((t, i) => say1(700, 276.8 + i * 57.2, 44, "f", "#ffe3f0", t)).join("")}`, 700, 30, "#ffc3e0", logo);
 }
 const num3 = n => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 /* Each rarity has its own light: dark and darker background, glow, lettering, and the color of its tag. */
@@ -779,7 +782,7 @@ const seen = new Map();
 /* The leaderboard: everyone's best score of each day this week, highest first. Equal scores share a place. */
 const BOARD_SQL = `WITH t AS (SELECT sub_id, day, score, 0 AS stage, RANK() OVER (ORDER BY score DESC) AS place, COUNT(*) OVER () AS n FROM rounds WHERE week = ?1)
   SELECT t.sub_id, t.day, t.score, t.stage, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, t.day, nicks.nick LIMIT 80`;
-/* Survival's board is for one day: the stage reached, then the score, then whoever got there first. */
+/* Survival's board is for one day: the stage reached, then the balls caught, then whoever got there first. */
 const DAY_SQL = BOARD_SQL.replace("0 AS stage", "stage").replace("ORDER BY score DESC", "ORDER BY stage DESC, score DESC, at, sub_id").replace("FROM rounds WHERE week", "FROM survival WHERE day");
 async function boardFor(env, key, sub, daily) { // key: the week, or the day for Survival
   const { results } = await env.DB.prepare(daily ? DAY_SQL : BOARD_SQL).bind(key, CONFIG.BOARD.show, sub || "").all();
@@ -891,7 +894,7 @@ const quietly = async (what, p) => { try { return await p(); } catch (e) { conso
 const inBinder = s => s.own.join("").split("1").length - 1;
 const shareWords = s => s.kind === "binder" ? { title: `${theirs(s.name || "A reader")} ${CONFIG.GAME_NAME} binder is ${fullness(inBinder(s))}% full`, about: `${inBinder(s)} of ${CARD_IDS.length} cards collected in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
   : s.kind === "card" ? { title: `${s.name} ${rarityOf(s.item) === "secret" ? "earned" : "pulled"} ${titleOf(s.item)}`, about: `${tierOf(s.item, s.foil)} card in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
-  : s.mode === "survival" ? { title: `${s.name || PLAYER} ${s.lev > SURVIVAL.stages ? `cleared all ${SURVIVAL.stages} stages` : `reached stage ${s.lev}`} in ${CONFIG.GAME} Survival`, about: `${s.day ? "Everyone gets the same run each day. " : ""}Survival is a free arcade game from Tome Collective.`, ask: "Every stage has its own twist, and three misses in one stage end the run. See how far you get.", go: "#survival" }
+  : s.mode === "survival" ? { title: `${s.name || PLAYER} ${s.lev > SURVIVAL.stages ? `cleared all ${SURVIVAL.stages} stages` : `reached stage ${s.lev}`} in ${CONFIG.GAME} ${MODES.survival}`, about: `${s.day ? "Everyone gets the same run each day. " : ""}${CONFIG.GAME} is a free arcade game from Tome Collective.`, ask: "Every stage has its own twist, and three misses in one stage end the run. See how far you get.", go: "#survival" }
   : { title: `${s.name || PLAYER} scored ${num3(s.score)} on ${CONFIG.GAME}`, about: `${CONFIG.GAME} is a free arcade game from Tome Collective.`, ask: "Catch the basketballs, beat the clock and see how you do.", go: "#play" };
 function sharePage(s, code, origin) {
   const w = shareWords(s), t = esc(w.title), at = `${origin}/s/${code}`, tag = (k, v) => `<meta ${k.startsWith("og:") ? "property" : "name"}="${k}" content="${esc(v)}">`;
@@ -938,7 +941,7 @@ async function handleApi(request, env, path) {
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice
     const row = await env.DB.prepare("SELECT state, ver FROM binders WHERE sub_id = ?1").bind(sub).first();
     let write = !row, result = null, seed = null, played = null, moved = 0; const S = row ? JSON.parse(row.state) : freshState(day);
-    if (moveCards(S)) write = true;
+    if (moveCards(S)) write = true; if (newRules(S)) write = true;
     const live = S.live && now - S.live.at < 36e5 && (S.live.day === day || dayKey(now - LATE) === S.live.day) ? S.live : null; // the round being played
     if (path === "/api/finish" && live && body.seed === live.seed) { // replay it: the score is worked out here, never sent by the page
       const R = replay(live.seed, body.moves, live.day), quick = R && R.t / HOOP.tps * 1000 > now - live.at + 3000; // longer than the time that has passed

@@ -28,7 +28,7 @@ const CONFIG = {
   // Survival, the daily challenge. Everyone gets the same run that day. tries: how many count. clear: clear this many stages for a foil pack, once a day.
   // top: this many places on the day's board get one more after midnight, and so do the day's best Shot Clock scores from clockFrom on. most: how many of those one player can get for one day.
   // The stages themselves are SURVIVAL in src/round.js.
-  DAILY: { tries: 3, clear: 2, top: 3, clockFrom: "2027-01-04", most: 1 },
+  DAILY: { tries: 3, clear: 1, top: 3, clockFrom: "2027-01-04", most: 1 },
   // High scores from before this day don't count. Shot Clock went from 15-second quarters to 10 the night before.
   SCORES_FROM: "2027-01-01",
   // Sharing a score or a card (live site only). The link's page is /s/<code> and its preview is a picture drawn in src/share.js. Nothing is given for sharing or posting.
@@ -41,6 +41,7 @@ const CONFIG = {
   JOIN_URL: "https://read.tomecollective.com/subscribe",
   SHOW_TEST_TOOLS: true,      // set to false (or delete the marked block) before this goes public
 };
+const MODES = { clock: "Top score mode", survival: "Survival mode" }; // the two ways to play Shot Clock
 const RARITIES = ["base", "uncommon", "rare", "legendary"];
 const RARITY = {
   base:      { label: "Base",       color: "#F4E3B5", pips: 1 },
