@@ -26,6 +26,10 @@ const CONFIG = {
   // Each player's best score of each day goes on the board, so seven a week at most. Nothing is added up. Packs go by a player's highest place, once.
   // For each place down to "to": bonus packs of five cards, then one-card packs, Storybook, legendary or rare.
   BOARD: { show: 25, packs: [{ to: 1, packs: 3, tales: 1 }, { to: 3, packs: 2, legends: 1 }, { to: 10, packs: 1, rares: 1 }, { to: 25, packs: 1 }] },
+  // Survival, the daily challenge. Everyone gets the same run that day. tries: how many count. clear: clear this many stages for a foil pack, once a day.
+  // top: this many places on the day's board get one more after midnight, and so do the day's best Shot Clock scores from clockFrom on. most: how many of those one player can get for one day.
+  // The stages themselves are SURVIVAL in src/round.js.
+  DAILY: { tries: 3, clear: 2, top: 3, clockFrom: "2027-01-04", most: 1 },
   // High scores from before this day don't count. Shot Clock went from 15-second quarters to 10 the night before.
   SCORES_FROM: "2027-01-01",
   // Sharing a score or a card (live site only). The link's page is /s/<code> and its preview is a picture drawn in src/share.js. Nothing is given for sharing or posting.
@@ -58,7 +62,7 @@ const CAST = [
   { id:"tor", city:"Toronto",       what:"small dinosaur",    a:"#5DB85A", b:"#D9F0A3", c:"#F29A3A", d:"#2F7F45", bg:"#FFCF7A", bg2:"#B7D7FF", hr:80 },
   // Great Lakes
   { id:"chi", city:"Chicago",       what:"bull",              a:"#8A5638", b:"#F1DDBF", c:"#FFC93C", d:"#4A2D20", bg:"#A9DDF3", bg2:"#FFD98A", hr:-120 },
-  { id:"cle", city:"Cleveland",     what:"plumed hat and swords", a:"#7C5AA6", b:"#B79BD8", c:"#FF7E9D", d:"#C9D6DB", bg:"#FFE08A", bg2:"#A5EBC3", hr:-90 },
+  { id:"cle", city:"Cstageand",     what:"plumed hat and swords", a:"#7C5AA6", b:"#B79BD8", c:"#FF7E9D", d:"#C9D6DB", bg:"#FFE08A", bg2:"#A5EBC3", hr:-90 },
   { id:"det", city:"Detroit",       what:"muscle car",        a:"#FF8A2A", b:"#FFE0B0", c:"#FFF3B0", d:"#C9D6DB", bg:"#B9A4F5", bg2:"#A5EBC3", hr:-90 },
   { id:"ind", city:"Indiana",       what:"race car",          a:"#E8505B", b:"#FFFFFF", c:"#3CC2B5", d:"#C9D6DB", bg:"#BDE58C", bg2:"#FFD0A0", hr:-70 },
   { id:"mke", city:"Milwaukee",     what:"stag",              a:"#B97745", b:"#F7DDB8", c:"#8C5A35", d:"#5B3A26", bg:"#9AD4F0", bg2:"#F9C4D8", hr:-110 },
@@ -154,7 +158,8 @@ function mend(S) { // saves from the earlier previews
 /* Moves the save to `day`: new packs each day, a new binder each season. */
 function rollTo(S, day) {
   let changed = false, newSeason = false;
-  if (S.today.d !== day) { S.today = freshDay(day); changed = true; }
+  if (S.today.d !== day) { const was = S.today, D = S.daily && S.daily.d === was.d ? S.daily : null, best = was.d >= CONFIG.DAILY.clockFrom ? was.round.best : 0; // a finished day whose places aren't settled yet
+    if (D || best) S.dayDue = { ...(D || freshDaily(was.d)), round: best }; S.daily = null; S.today = freshDay(day); changed = true; }
   const k = weekOf(day); if (k !== S.week.k) { if (weekBest(S.week)) S.due = S.week; S.week = freshWeek(k); changed = true; } // due: a finished week whose place isn't settled yet
   const q = quarterOf(day);
   if (q !== S.cur.season) {
@@ -166,8 +171,8 @@ function rollTo(S, day) {
 const liveStreak = S => S.streak.last && daysBetween(S.streak.last, S.today.d) <= 1 ? S.streak.n : 0;
 /* How many boxes of the track are checked. It starts again the day after the last box, and a missed day empties it. */
 const trackDay = S => { const n = liveStreak(S), L = CONFIG.STREAK.days; return n && S.streak.last === S.today.d ? (n - 1) % L + 1 : n % L; };
-const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "uncommonPack" && S.uncommonPack > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
-const PACKS = ["daily", "subscriber", "hoop", "held", "uncommonPack", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
+const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "foilPack" && S.foilPack > 0) || (k === "tale" && S.tale > 0) || (k === "uncommonPack" && S.uncommonPack > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
+const PACKS = ["daily", "subscriber", "hoop", "foilPack", "held", "uncommonPack", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
 
 function rollRarity(rnd) { let x = rnd() * 100; for (const r in CONFIG.RATES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
 const rollCard = (rnd, season) => { let r = rollRarity(rnd); if (r === "story") { const s = storiesOf(season); if (s.length) return s[Math.floor(rnd() * s.length)]; r = "legendary"; } return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
@@ -187,6 +192,9 @@ const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.len
 /* Opens a pack: cards go in the binder at once, so closing the page mid-reveal loses nothing. */
 function openPack(S, kind, rnd = Math.random) {
   if (!packReady(S, kind)) return null;
+  if (kind === "foilPack") { S.foilPack--; S.stats.packs++; const had = new Set(Object.keys(S.cur.cards)), id = freeFoil(S, rnd); // one foil you don't have yet. Once they're all found, an uncommon card instead
+    if (id) return { kind, single: true, rewards: [], cards: [{ id, isNew: !had.has(id), foil: true, newFoil: true }], full: justFilled(S) };
+    const left = missingOf(S.cur, "uncommon"), pool = left.length ? left : idsOf("uncommon"), u = pool[Math.floor(rnd() * pool.length)]; return { kind, single: true, rewards: [], cards: [{ id: u, isNew: give(S, u), foil: false }], full: justFilled(S) }; }
   const one = { tale: "story", uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[kind];
   if (one) { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, one), pool = left.length ? left : idsOf(one), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // an uncommon, rare or legendary you don't have yet, until you have them all
     return { kind, single: true, rewards: [], cards: [{ id, isNew: give(S, id), foil: false }], full: justFilled(S) }; }
@@ -205,6 +213,24 @@ function openPack(S, kind, rnd = Math.random) {
 }
 /* Any number of rounds a day. The first one brings the pack, whatever the score, and the best one goes on the board. */
 function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; const up = score > r.best; if (up) r.best = S.week.days[d] = score; S.stats.best = Math.max(S.stats.best, score); return up; }
+/* Survival is the daily challenge. Everyone gets the same run that day and a few tries at it. A try is used when its first stage starts. The board counts how far someone got, and every cleared stage is banked at once,
+   so a run can stop between two stages and go on later that day, on any device. Clearing enough stages brings a foil pack once that day, and after midnight the day's top places get one more.
+   n: tries used. s: how far each one got, [stage, score]. run: the try being played, and at: when its current stage began, or 0 between stages. */
+const freshDaily = d => ({ d, n: 0, s: [], best: null, clear: false });
+const dailyOf = S => S.daily && S.daily.d === S.today.d ? S.daily : freshDaily(S.today.d);
+const triesLeft = S => Math.max(0, CONFIG.DAILY.tries - dailyOf(S).n);
+const further = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); // the stage first, then the score
+const runNow = S => S.run && S.run.d === S.today.d ? S.run : null;
+function startRun(S, id, now) { const D = dailyOf(S); if (D.n >= CONFIG.DAILY.tries) return false; D.n++; D.s[D.n - 1] = null; S.daily = D; S.run = { id, d: D.d, n: D.n, ...carryOf({}), at: now }; return true; }
+function endStage(S, R) { // R: the stage as it was played. Cleared, the run waits for the next one. Anything else ends it. One that ends just after midnight still counts for the day it began
+  const run = S.run, D = S.daily && S.daily.d === run.d ? S.daily : S.dayDue && S.dayDue.d === run.d ? S.dayDue : null; S.run = R.cleared && !R.done ? { id: run.id, d: run.d, n: run.n, ...carryOf(R), lev: R.lev + 1, at: 0 } : null; if (!D) return { up: false, foil: false };
+  const at = [stageOf(R), R.score], up = further(at, D.best), foil = !D.clear && at[0] > CONFIG.DAILY.clear; D.s[run.n - 1] = at; if (up) D.best = at; if (foil) { D.clear = true; S.foilPack = (S.foilPack || 0) + 1; }
+  if (further(at, S.stats.surv)) S.stats.surv = at; return { up, foil };
+}
+/* at: { place, of } on the finished day's Survival board, and clock the same for that day's Shot Clock scores, or null. Someone near the top of both gets CONFIG.DAILY.most foil packs, not two. */
+function settleDay(S, at, clock) {
+  const near = x => x && x.place <= CONFIG.DAILY.top ? x : null, a = near(at), b = near(clock), foil = Math.min(CONFIG.DAILY.most, (a ? 1 : 0) + (b ? 1 : 0)); S.dayLast = { d: S.dayDue.d, survival: a, clock: b, foil, seen: false }; S.dayDue = null; S.foilPack = (S.foilPack || 0) + foil;
+}
 const weekBest = w => Math.max(0, ...Object.values(w.days));
 const boardPacks = place => { const p = place && CONFIG.BOARD.packs.find(p => place <= p.to) || {}; return { packs: p.packs || 0, tale: p.tales || 0, legend: p.legends || 0, rare: p.rares || 0 }; };
 function settleWeek(S, at) { // at: { place, of, score } for the player's highest place, or null
@@ -225,6 +251,9 @@ function tidyName(raw) {
 const idsOf = r => CAST.map(c => c.id + "-" + r);
 const sparesOf = (B, r) => idsOf(r).reduce((s, id) => s + Math.max(0, plainOf(B.cards[id]) - 1), 0);
 const missingOf = (B, r) => idsOf(r).filter(id => !B.cards[id]);
+/* A binder in short, for sharing: which cards of each rarity are in (one 0 or 1 for each city, A to Z), and the smaller counts that stand outside the 120. */
+const binderSum = B => ({ season: B.season, own: RARITIES.map(r => idsOf(r).map(id => B.cards[id] ? 1 : 0).join("")), foils: foilCount(B), tales: storiesOf(B.season).filter(id => B.cards[id]).length + (B.secret ? 1 : 0), taleAll: storiesOf(B.season).length + 1 });
+const fullness = n => n ? Math.max(1, Math.floor(n / CARD_IDS.length * 100)) : 0; // 100 only when it really is full
 const ownedCount = B => CARD_IDS.filter(id => B.cards[id]).length, foilCount = B => FOIL_IDS.filter(id => B.cards[id]?.f).length;
 function spend(B, r, k) { // takes from the tallest pile first, never the last regular copy and never a foil
   while (k--) { const id = idsOf(r).reduce((m, x) => plainOf(B.cards[x]) > plainOf(B.cards[m]) ? x : m); B.cards[id].n--; }
@@ -243,22 +272,42 @@ function exchange(S, r, rnd = Math.random) { // spares become a one-card pack: a
 /* ---------- The game: catch basketballs in the hoop, against the clock. Pure rules: the same seed and the same moves always give the same score,
    so the server can replay a round and check it. No sin or cos here: they can differ between browsers. ---------- */
 const HOOP = { tps: 60, line: .86, speed: 2.6, half: .125, clean: .098, rim: .165, hops: 2, // half: how wide the rim is drawn. Inside "clean" the ball drops in; out to "rim" it bounces, up to "hops" times.
-  quarter: 10, quarters: 4, rush: 5, every: 50, more: 10, faster: .88, // every 50 points earns 10 more seconds, and each overtime takes 12 percent off the times below
-   basket: 2, gold: 3, run: 10, runPays: 5, // every 10 balls caught in a row pays 5 more points
+  quarter: 10, quarters: 4, rush: 5, more: 10, faster: .88, // enough points earn 10 more seconds (need, below), and each overtime takes 12 percent off the times in PACE
+  run: 10, runPays: 5, // every 10 balls caught in a row pays 5 more points
   cost: { whistle: 1, brick: 2, ice: 0 }, freeze: 60 };
+/* What a catch pays. Each set starts on its day, and a round keeps the set of the day it began, so the page and the server always agree and old rounds still check out.
+   basket, gold, and board: a ball caught off the rim, gold or not. late: what they pay from that overtime on. need: what the next overtime costs, once n of them are earned.
+   swish: a ball that drops in within this much of the middle on its first touch brings "extra" more.
+   In a set with these, swish and off-the-rim points go on the score but not toward the next overtime, or a strong round would never end. */
+const SCORING = [
+  { from: "", basket: 2, gold: 3, need: () => 50 }, // off the rim paid the same as a clean catch
+  { from: "2027-01-04", basket: 2, gold: 3, board: 1, swish: .03, extra: 2, late: { ot: 3, basket: 3, gold: 4, board: 2 }, need: n => n < 3 ? [40, 50, 50][n] : 75 + 5 * (n - 3) }, // the 1st costs 40, the 2nd and 3rd 50, the 4th 75, then 5 more each time
+];
+const scoringFor = (day, mode) => day === undefined || (mode === "survival" && day < SCORING[1].from) ? SCORING[mode === "survival" && day ? 1 : SCORING.length - 1] : SCORING.filter(s => s.from <= day).at(-1); // Survival came in with the second set, so it never used the first
+function paysFor(R, i) { const s = R.s, p = s.late && R.mode === "clock" && overtimeNo(R) >= s.late.ot ? s.late : s; return i.hop && p.board ? p.board : i.k === "gold" ? p.gold : p.basket; }
+/* Survival: 10 stages of 10 balls with no clock. Miss 3 in one stage and the run is over; a new stage starts the count again. Each stage is played, and checked, by itself, so a run can stop between two and go on later. Clearing the last one finishes the run. A whistle or a brick in the net is a miss too, and ice only freezes the hoop.
+   Stage 1 is plain. Stages 2 to 5 bring one twist each, in an order the day's seed decides, and later ones mix two. Every stage is faster than the last.
+   Catches pay the newest points above without the overtime ones, and streaks pay the same bonus. gold: how many of every ten balls are gold.
+   fall: ticks to reach the rim. gap: ticks between balls. rest: the pause for the title card. small: how wide the small rim is. */
+const SURVIVAL = { stages: 10, balls: 10, gold: 2, misses: 3, fall: 165, gap: 84, faster: .88, rest: 80, small: .7, longest: 60 * 90 };
+const TWISTS = { speed: "Speed", hazards: "Obstacles", small: "Small rim", bounce: "Bouncing balls" }; // take one out here to switch it off
 /* The pace of each stretch: ticks to fall, ticks between drops, then the share of whistles, bricks and ice. The fifth one is the last five seconds, and overtimes speed up from there.
    Everything but gold falls straight down until overtime. From then on things slant and wiggle, more so in each one. */
 const PACE = [[142, 52, .14, 0, 0], [120, 45, .13, .08, 0], [101, 38, .12, .11, .06], [86, 32, .13, .14, .08], [68, 27, .14, .16, .09]];
 const LAST = HOOP.quarter * HOOP.quarters * HOOP.tps; // when the fourth quarter ends
 const LONGEST = HOOP.tps * 240;
-const overtimeNo = R => R.t < LAST ? 0 : 1 + Math.floor((R.t - LAST) / (HOOP.more * HOOP.tps));
-const quarterOf4 = R => R.t >= LAST ? 5 : 1 + Math.floor(R.t / (HOOP.quarter * HOOP.tps)); // 5 = overtime
-const paceNo = R => R.t >= LAST - HOOP.rush * HOOP.tps ? 4 : quarterOf4(R) - 1;
+/* Survival has no quarters, so each stage stands in for one, and from the fifth each counts as an overtime. The crowd, the lights and the music follow along. */
+const overtimeNo = R => R.mode === "survival" ? Math.max(0, R.lev - 3) : R.t < LAST ? 0 : 1 + Math.floor((R.t - LAST) / (HOOP.more * HOOP.tps));
+const quarterOf4 = R => R.mode === "survival" ? Math.min(5, 1 + R.lev) : R.t >= LAST ? 5 : 1 + Math.floor(R.t / (HOOP.quarter * HOOP.tps)); // 5 = overtime
+const paceNo = R => R.mode === "survival" ? Math.min(4, R.lev) : R.t >= LAST - HOOP.rush * HOOP.tps ? 4 : quarterOf4(R) - 1;
 const seedNo = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 function dice(R) { R.r = R.r + 0x6D2B79F5 | 0; let t = Math.imul(R.r ^ R.r >>> 15, 1 | R.r); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
-const newRound = seed => ({ r: seedNo(seed) | 0, t: 0, end: LAST, x: .5, cold: 0, items: [], next: 40, mark: HOOP.every, score: 0, ot: 0, streak: 0, top: 0, runs: 0, caught: 0, boards: 0, over: false, ev: [] });
+const newRound = (seed, day, mode, from) => { // from: where a Survival run stands, the stage and what came before it
+  const s = scoringFor(day, mode), live = mode === "survival"; return { mode: live ? "survival" : "clock", s, lev: 0, miss: 0, size: 1, plan: [], from: 0, pads: [], cost: s.need(0), r: seedNo(seed) | 0, seed: seedNo(seed), t: 0, end: live ? SURVIVAL.longest : LAST, x: .5, cold: 0, items: [], next: 40, mark: s.need(0), score: 0, extra: 0, ot: 0, streak: 0, top: 0, runs: 0, caught: 0, boards: 0, over: false, ev: [], ...(live && from && carryOf(from)) }; };
+const carryOf = r => Object.fromEntries(["lev", "score", "streak", "top", "runs", "caught", "boards", "extra"].map(k => [k, r[k] || 0]));
 const swing = v => { v %= 2; return v < 1 ? 4 * v * (1 - v) : -4 * (v - 1) * (2 - v); };
 const placeOf = (i, t) => { const u = (t - i.t0) / i.T, k = Math.min(u, 1), x = i.sx + (i.lx - i.sx) * k; // u reaches 1 at the rim
+  if (i.path) { const n = Math.min(t - i.t0, i.path.length - 1), [a, b] = i.path[Math.max(0, Math.floor(n))], over = Math.max(0, t - i.t0 - i.T); return { u, x: a, y: b + over * i.vy }; } // a bouncing ball follows its own path
   return i.hop ? { u, x, y: HOOP.line - i.h * 4 * u * (1 - u) } : { u, x: x + (i.w ? i.w * swing(k * i.n) : 0), y: -.06 + (HOOP.line + .06) * (u * .6 + u * u * .4) }; };
 const good = i => i.k === "ball" || i.k === "gold";
 function drop(R) {
@@ -270,34 +319,85 @@ function drop(R) {
     if (ot) { const wild = Math.min(.9, .35 + .15 * ot); if (dice(R) < wild) i.sx = Math.max(.06, Math.min(.94, x + (dice(R) - .5) * .7)); if (dice(R) < wild) { i.w = (.05 + dice(R) * .07) * (x < .2 || x > .8 ? .5 : 1); i.n = 2 + Math.floor(dice(R) * 2) * 2; } } }
   R.items.push(i); R.next = R.t + Math.round(gap * (.85 + dice(R) * .3));
 }
+/* ---------- Survival's stages. Each one is laid out from the seed and its number before the first ball falls, so everyone who plays that seed gets exactly the same one. ---------- */
+const die = (seed, n) => ({ r: Math.imul((seed ^ Math.imul(n + 1, 0x9E3779B1)) >>> 0, 0x85EBCA6B) ^ (seed >>> 13) });
+const shuffled = (a, d) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(dice(d) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function twistsOf(seed, L) { // L counts from 0. Every twist comes once before any two are mixed, then every pair comes once before one comes back
+  const K = Object.keys(TWISTS); if (!L) return []; if (L <= K.length) return [shuffled(K, die(seed, 1))[L - 1]];
+  const pairs = K.flatMap((a, i) => K.slice(i + 1).map(b => [a, b])), n = L - K.length - 1; if (!pairs.length) return K; const set = m => shuffled(pairs, die(seed, 2 + m)), m = Math.floor(n / pairs.length), now = set(m), was = m && set(m - 1).at(-1).join(); if (now[0].join() === was && now.length > 1) now.push(now.shift()); return now[n % pairs.length]; // never the same pair twice running
+}
+const stageName = tw => tw.length ? tw.map((k, i) => i ? TWISTS[k].toLowerCase() : TWISTS[k]).join(" and ") : "Warm up";
+const canReach = (dx, dt, size, push) => dx <= HOOP.clean * size * 1.5 + HOOP.speed / HOOP.tps * dt * push; // from one landing place to the next
+/* A bouncing stage: soft pads hang in the court, and balls bounce off them, off the walls and off each other. Only + - * and / here, so every browser and the server get the same paths.
+   Places are in court widths, and a height counts TALL times that, about the shape of the court on a phone. */
+const TALL = 1.34, FAT = .056, PAD = .075;
+function fly(balls, pads, longest) { // the path of every ball, or null when one hangs around too long
+  const P = balls.map(b => ({ ...b, x: b.x0, y: -.06, path: [], hits: 0, T: 0 })), end = Math.max(...P.map(p => p.at)) + longest;
+  const knock = (p, dx, dy, q) => { const dd = dx * dx + dy * dy, v = (p.vx - (q ? q.vx : 0)) * dx + (p.vy - (q ? q.vy : 0)) * TALL * dy; if (v >= 0 || !dd) return; const k = (q ? 1 : 1.86) * v / dd; p.vx -= k * dx; p.vy -= k * dy / TALL; p.hits++; if (q) { q.vx += k * dx; q.vy += k * dy / TALL; q.hits++; } };
+  for (let t = 0; t <= end; t++) { let busy = false;
+    for (const p of P) { if (p.T || t < p.at) { busy = busy || !p.T; continue; } busy = true; p.path.push([p.x, p.y]); if (p.y >= HOOP.line) { p.T = t - p.at; continue; } p.vy += p.g; p.x += p.vx; p.y += p.vy; if (p.x < .06 && p.vx < 0 || p.x > .94 && p.vx > 0) p.vx = -p.vx;
+      for (const d of pads) { const dx = p.x - d.x, dy = (p.y - d.y) * TALL, far = FAT + PAD; if (dx * dx + dy * dy < far * far) knock(p, dx, dy); } }
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const p = P[i], q = P[j]; if (p.T || q.T || t < p.at || t < q.at || p.y < 0 || q.y < 0) continue; const dx = p.x - q.x, dy = (p.y - q.y) * TALL; if (dx * dx + dy * dy < 4 * FAT * FAT) knock(p, dx, dy, q); }
+    if (!busy) return P; }
+  return null;
+}
+function layStage(seed, L) {
+  const V = SURVIVAL, tw = twistsOf(seed, L), d = die(seed, 100 + L), has = k => tw.includes(k), size = has("small") ? V.small : 1; let fall = V.fall, gap = V.gap; for (let n = L; n > 0; n--) { fall *= V.faster; gap *= V.faster; }
+  if (has("speed")) { fall *= .76; gap *= .76; } if (has("bounce")) gap *= 1.2; fall = Math.max(34, fall); gap = Math.max(9, gap); const push = Math.min(1, .5 + .04 * L); // how much of the hoop's speed a stage may ask for
+  const fair = all => { const s = [...all].sort((a, b) => a.land - b.land); return s.every((a, i) => !i || (a.land - s[i - 1].land >= Math.min(12, gap * .6) && canReach(Math.abs(a.lx - s[i - 1].lx), a.land - s[i - 1].land, size, push))); };
+  let set = [], pads = [], at = 0;
+  if (has("bounce")) { const x = .24 + dice(d) * .2, low = dice(d) < .5; pads = [{ x, y: low ? .55 : .38 }, { x: x + .3 + dice(d) * .14, y: low ? .38 : .55 }]; let keep = [];
+    for (let n = 0, miss = 0; n < V.balls;) { const p = pads[Math.floor(dice(d) * 2)], aim = miss % 14 < 9, T = fall * (.96 + dice(d) * .1), b = { at: Math.round(at), x0: aim ? Math.max(.08, Math.min(.92, p.x + (dice(d) - .5) * .2)) : .1 + dice(d) * .8, vx: (dice(d) - .5) * .5 / T, vy: .276 / T, g: 1.288 / (T * T) };
+      const P = fly([...keep, b], pads, Math.round(fall * 2.6)), ok = P && (!aim || P[n].hits) && fair(P.map(q => ({ land: q.at + q.T, lx: q.x })));
+      if (ok) { keep.push(b); n++; miss = 0; set = P; at += gap * (.88 + dice(d) * .24); } else if (++miss % 14 === 0) at += Math.max(4, gap * .25); }
+    set = set.map(p => ({ k: "ball", at: p.at, T: p.T, land: p.at + p.T, lx: p.x, sx: p.x, path: p.path, vy: p.vy, w: 0, n: 2 })); }
+  else for (let n = 0, miss = 0; n < V.balls;) { const T = fall * (.94 + dice(d) * .12), b = { k: "ball", at: Math.round(at), T, land: at + T, lx: .1 + dice(d) * .8, w: 0, n: 2 }; b.sx = b.lx;
+      if (!fair([...set, b])) { if (++miss % 12 === 0) at += Math.max(3, gap * .2); continue; }
+      if (L > 5) { const wild = Math.min(.8, .1 * (L - 4)); if (dice(d) < wild) b.sx = Math.max(.06, Math.min(.94, b.lx + (dice(d) - .5) * .7)); if (dice(d) < wild) b.w = (.05 + dice(d) * .06) * (b.lx < .2 || b.lx > .8 ? .5 : 1); }
+      set.push(b); n++; at += gap * (.88 + dice(d) * .24); }
+  if (has("hazards")) { const end = at, kinds = ["whistle", "brick", "ice"]; for (let n = 0, want = Math.min(10, 5 + (L >> 1)), go = 0; n < want && go < 200; go++) { const T = fall * (.9 + dice(d) * .2), a = Math.round(dice(d) * end), k = n < 3 ? kinds[n] : kinds[Math.floor(dice(d) * 3)], lx = .1 + dice(d) * .8, land = a + T;
+      if (set.every(i => Math.abs(i.land - land) > (i.k === "ball" ? 18 : 10) || (i.k === "ball" && Math.abs(i.lx - lx) > HOOP.clean * 2 + .03))) { set.push({ k, at: a, T, land, lx, sx: lx, w: 0, n: 2 }); n++; } } } // never on top of a ball, or where the hoop has to be for one
+  for (const i of shuffled(set.filter(i => i.k === "ball"), d).slice(0, V.gold)) { i.k = "gold"; if (!i.path) i.sx = i.lx < .5 ? Math.min(.96, i.lx + .42 + dice(d) * .4) : Math.max(.04, i.lx - .42 - dice(d) * .4); } // they cut across the court here too
+  for (const i of set) i.a = dice(d) * 6 - 3; return { tw, size, pads, set: set.sort((a, b) => a.at - b.at || a.lx - b.lx) };
+}
+function startStage(R, L) { const P = layStage(R.seed, L); R.lev = L; R.miss = 0; R.tw = P.tw; R.size = P.size; R.pads = P.pads; R.plan = P.set; R.from = R.t + SURVIVAL.rest; R.balls = []; R.cold = 0; R.ev.push({ k: "stage", n: L + 1, tw: P.tw }); }
+function stepStage(R) { // drops whatever is due, and ends the stage once every ball is caught or missed
+  while (R.plan.length && R.t >= R.from + R.plan[0].at) { const i = R.plan.shift(); R.items.push({ ...i, t0: R.t, hop: 0, no: R.lev * 50 + R.plan.length }); }
+  if (!R.plan.length && R.balls.length >= SURVIVAL.balls && R.items.every(i => i.done)) { R.cleared = R.over = true; R.done = R.lev + 1 >= SURVIVAL.stages; R.ev.push({ k: "cleared", n: R.lev + 1, done: R.done }); }
+}
+function strike(R, x, k) { R.miss++; R.ev.push({ k: "strike", n: R.miss, x, from: k }); if (R.miss >= SURVIVAL.misses) R.over = true; }
 function bounce(R, i, off) { // off the rim, up, and down again on the side it hit
+  if (R.mode === "survival") { R.r = die(R.seed, 1e5 + i.no * 4 + i.hop).r; i.path = null; } // the same ball off the same side always bounces the same way
   const side = off < 0 ? -1 : 1, far = .13 + dice(R) * .13; let to = i.lx + side * far; if (to < .07 || to > .93) to = i.lx - side * (far + .08);
   i.hop++; i.spin = (i.spin || 0) + i.a * (R.t - i.t0) / 60; i.sx = i.lx; i.lx = to; i.t0 = R.t; i.T = 44 + dice(R) * 12; i.h = .26 + dice(R) * .14; R.ev.push({ k: "rim", x: i.sx });
 }
 function stepRound(R, want) { // one sixtieth of a second
-  if (R.over) return R; const q0 = quarterOf4(R) + overtimeNo(R), m = HOOP.speed / HOOP.tps; R.t++; R.ev = [];
-  if (R.cold > 0) R.cold--; else R.x += Math.max(-m, Math.min(m, want - R.x)); if (R.t >= R.next && R.t < R.end) drop(R);
-  for (const i of R.items) { if (i.done || placeOf(i, R.t).u < 1) continue; const off = i.lx - R.x, d = Math.abs(off);
-    if (!good(i)) { i.done = true; if (d >= HOOP.clean) continue; i.hit = true; const c = Math.min(R.score, HOOP.cost[i.k]), was = R.streak; R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true, was }); continue; }
-    if (d >= HOOP.clean && d < HOOP.rim && i.hop < HOOP.hops) { bounce(R, i, off); continue; }
-    i.done = true; if (d >= HOOP.clean) { R.ev.push({ k: "miss", x: i.lx, was: R.streak }); R.streak = 0; continue; }
-    const pts = i.k === "gold" ? HOOP.gold : HOOP.basket; i.hit = true; R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0 });
+  if (R.over) return R; const live = R.mode === "survival", q0 = quarterOf4(R) + overtimeNo(R), m = HOOP.speed / HOOP.tps; R.t++; R.ev = [];
+  if (R.cold > 0) R.cold--; else R.x += Math.max(-m, Math.min(m, want - R.x)); if (live) { if (!R.tw) startStage(R, R.lev); stepStage(R); } else if (R.t >= R.next && R.t < R.end) drop(R);
+  for (const i of R.items) { if (R.over) break; if (i.done || placeOf(i, R.t).u < 1) continue; const off = i.lx - R.x, d = Math.abs(off);
+    if (!good(i)) { i.done = true; if (d >= HOOP.clean * R.size) continue; i.hit = true; const c = live ? 0 : Math.min(R.score, HOOP.cost[i.k]), was = R.streak; R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true, was }); if (live && i.k !== "ice") strike(R, i.lx, i.k); continue; }
+    if (d >= HOOP.clean * R.size && d < HOOP.rim * R.size && i.hop < HOOP.hops) { bounce(R, i, off); continue; }
+    i.done = true; if (d >= HOOP.clean * R.size) { R.ev.push({ k: "miss", x: i.lx, was: R.streak }); R.streak = 0; if (live) { R.balls.push(0); strike(R, i.lx, "miss"); } continue; }
+    const swish = !i.hop && !!R.s.swish && d < R.s.swish * R.size, more = swish ? R.s.extra : 0, pts = paysFor(R, i) + more; R.extra += more + (i.hop && R.s.board ? pts : 0); i.hit = true; if (live) R.balls.push(1); R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0, ...(swish && { swish }) });
     if (R.streak % HOOP.run === 0) { R.score += HOOP.runPays; R.runs++; R.ev.push({ k: "run", n: R.streak, pts: HOOP.runPays }); }
-    if (R.score >= R.mark) { R.mark += HOOP.every; R.ot++; R.end += HOOP.more * HOOP.tps; R.ev.push({ k: "time" }); } }
+    if (!live && R.score - R.extra >= R.mark) { R.ot++; R.cost = R.s.need(R.ot); R.mark += R.cost; R.end += HOOP.more * HOOP.tps; R.ev.push({ k: "time" }); } }
   R.items = R.items.filter(i => !i.hit && R.t - i.t0 < i.T * 1.3);
-  if (R.t >= R.end || R.t >= LONGEST) R.over = true; else if (quarterOf4(R) + overtimeNo(R) !== q0) R.ev.push({ k: "quarter", n: quarterOf4(R) + Math.max(0, overtimeNo(R) - 1) }); else if (R.t === LAST - HOOP.rush * HOOP.tps) R.ev.push({ k: "rush" });
+  if (R.over || R.t >= R.end || (!live && R.t >= LONGEST)) R.over = true; else if (live) return R; else if (quarterOf4(R) + overtimeNo(R) !== q0) R.ev.push({ k: "quarter", n: quarterOf4(R) + Math.max(0, overtimeNo(R) - 1) }); else if (R.t === LAST - HOOP.rush * HOOP.tps) R.ev.push({ k: "rush" });
   return R;
 }
 /* Moves are kept as "ticks since the last change . place in thousandths", in base 36, then "|" and the length of the round. */
 const newMoves = () => ({ s: [], at: 0, x: 500 });
 function noteMove(M, t, want) { const x = Math.round(Math.max(0, Math.min(1, want)) * 1000); if (t % 2 === 0 && x !== M.x) { M.s.push((t - M.at).toString(36) + "." + x.toString(36)); M.at = t; M.x = x; } return M.x / 1000; }
 const packMoves = (M, t) => M.s.join(",") + "|" + t.toString(36);
-function replay(seed, text) { // null when the moves make no sense
-  const m = /^([0-9a-z.,]*)\|([0-9a-z]{1,4})$/.exec(String(text)); if (!m) return null; const end = parseInt(m[2], 36); if (end > LONGEST) return null;
+function replay(seed, text, day, mode, from) { // null when the moves make no sense
+  const m = /^([0-9a-z.,]*)\|([0-9a-z]{1,4})$/.exec(String(text)); if (!m) return null; const end = parseInt(m[2], 36); if (end > (mode === "survival" ? SURVIVAL.longest : LONGEST)) return null;
   const list = m[1] ? m[1].split(",").map(p => p.split(".").map(n => parseInt(n, 36))) : []; let at = 0; for (const p of list) { if (p.length !== 2 || !(p[0] >= 0) || !(p[1] >= 0 && p[1] <= 1000)) return null; p[0] = at += p[0]; }
-  const R = newRound(seed); let i = 0, x = .5; while (R.t < end && !R.over) { while (i < list.length && list[i][0] <= R.t) x = list[i++][1] / 1000; stepRound(R, x); } return R;
+  const R = newRound(seed, day, mode, from); let i = 0, x = .5; while (R.t < end && !R.over) { while (i < list.length && list[i][0] <= R.t) x = list[i++][1] / 1000; stepRound(R, x); } return R;
 }
-const roundSum = R => ({ score: R.score, caught: R.caught, top: R.top, runs: R.runs, boards: R.boards, ticks: R.t, ot: R.ot });
+/* How far a Survival run got, as one number for the board: the stage it reached, which is one more than the last one cleared. */
+const stageOf = R => R.lev + 1 + (R.cleared ? 1 : 0);
+const stageText = n => n > SURVIVAL.stages ? `All ${SURVIVAL.stages}` : `Stage ${n}`;
+const roundSum = R => ({ score: R.score, caught: R.caught, top: R.top, runs: R.runs, boards: R.boards, ticks: R.t, ot: R.ot, ...(R.mode === "survival" && { mode: R.mode, lev: stageOf(R), tw: R.tw || [], stage: R.lev + 1, cleared: !!R.cleared, done: !!R.done }) });
 const LOGO = "";
 /* ---------- Art. Everything is drawn here in code, on a 200 x 200 grid. ---------- */
 const INK = "#16232B";
@@ -456,20 +556,28 @@ const cardBack = (gold, u = ++uid) => `<svg class="cardsvg" viewBox="0 0 250 350
 <g clip-path="url(#kback${u})"><rect width="250" height="350" fill="${gold ? "#FFB515" : "#0D7959"}"/><g stroke="${gold ? "#FFD25E" : "#17916C"}" stroke-width="24">${[-260, -180, -100, -20, 60, 140, 220].map(x => `<path d="M${x} 360L${x + 280} 0"/>`).join("")}</g></g><rect x="14" y="14" width="222" height="322" rx="12" fill="none" stroke="${INK}" stroke-width="4.5"/>
 <circle cx="125" cy="175" r="73" fill="#fff" stroke="${INK}" stroke-width="5"/><image href="${LOGO}" x="55" y="105" width="140" height="140"/>${spark(44, 52, 13, gold ? "#fff" : "#FFB515")}${spark(206, 298, 13, gold ? "#fff" : "#FFB515")}${spark(206, 52, 8, "#fff")}${spark(44, 298, 8, "#fff")}</svg>`;
 /* The pack logo: a gold basketball on its way into the hoop, with an open book for a backboard. Tome's green and gold on every pack. */
-const NET_LINES = "M58 138L72 190M84 142L90 196M116 142L110 196M142 138L128 190M60 142L90 194M86 144L126 190M114 144L74 190M140 142L110 194M66 162H134M71 180H129";
-const HOOP_ART = (y, k) => L(NET_LINES, INK, 11) + L(NET_LINES, "#fff", 5) + `<path d="M52 128A48 12 0 0 1 148 128" fill="none" stroke="${INK}" stroke-width="17"/><path d="M52 128A48 12 0 0 1 148 128" fill="none" stroke="#E99A00" stroke-width="8"/>` + ball(100, y, k, "#FFB515", .48)
+/* A net: cords tied on all around the rim, crossing into diamonds on the way down to a narrower, open bottom. cx, cy and k place it. part: "back" is the far side, seen through the ball's side, "front" the near one. */
+const NET_ROWS = [[54, 13, 0], [48, 11, 15], [40, 9, 31], [32.5, 7, 47], [28, 5.5, 63], [27, 5, 74]], TIES = 12; // how wide, how deep and how far down each row of knots is
+function netPath(cx, cy, k, part) {
+  const turn = [1, .8660254, .5, 0, -.5, -.8660254, -1, -.8660254, -.5, 0, .5, .8660254], half = [.9659258, .7071068, .2588190, -.2588190, -.7071068, -.9659258, -.9659258, -.7071068, -.2588190, .2588190, .7071068, .9659258]; // cosines of every 30 degrees, and of those halfway
+  const spot = (r, n) => { n = (n + TIES) % TIES; const c = r % 2 ? half : turn, [w, d, y] = NET_ROWS[r]; return [cx + w * k * c[n], cy + (y + d * c[(n + 9) % TIES]) * k, c[(n + 9) % TIES]]; }; let out = "";
+  for (let r = 0; r < NET_ROWS.length - 1; r++) for (let n = 0; n < TIES; n++) for (const m of r % 2 ? [n, n + 1] : [n, n - 1]) { const a = spot(r, n), b = spot(r + 1, m), near = a[2] + b[2] > -.02; if (part === "all" || near === (part === "front")) out += `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`; }
+  return out;
+}
+const NETS = (cx, cy, k, part, color = "#fff") => part === "all" ? NETS(cx, cy, k, "back", color) + NETS(cx, cy, k, "front", color) : (d => part === "back" ? L(d, INK, 5 * k) + L(d, "#B9CBD3", 2.6 * k) : L(d, INK, 7.5 * k) + L(d, color, 3.8 * k))(netPath(cx, cy, k, part));
+const HOOP_ART = (y, k) => NETS(100, 128, .89, "back") + `<path d="M52 128A48 12 0 0 1 148 128" fill="none" stroke="${INK}" stroke-width="17"/><path d="M52 128A48 12 0 0 1 148 128" fill="none" stroke="#E99A00" stroke-width="8"/>` + ball(100, y, k, "#FFB515", .48) + NETS(100, 128, .89, "front")
   + `<path d="M52 128A48 12 0 0 0 148 128" fill="none" stroke="${INK}" stroke-width="18" stroke-linecap="round"/><path d="M52 128A48 12 0 0 0 148 128" fill="none" stroke="#FFB515" stroke-width="8.500" stroke-linecap="round"/>`;
 const CREST = P("M10 26Q56 8 100 32Q144 8 190 26L186 124Q142 108 100 130Q58 108 14 124Z", "#0D7959") + P("M22 16Q64 0 100 24Q136 0 178 16L175 110Q136 94 100 116Q64 94 25 110Z", "#FEFFEF") + L("M100 24V116", INK, 4) + shade("M100 24Q90 17 82 14L82 105Q92 110 100 116Z") + shade("M100 24Q110 17 118 14L118 105Q108 110 100 116Z")
   + L("M54 86V44Q78 38 100 50Q122 38 146 44V86", "#0D7959", 6) + HOOP_ART(92, 43);
 /* Shot Clock's logo: the same hoop, with a glass backboard that reads 24 in place of the book. */
 const CLOCK = `<g stroke-linecap="round" stroke-linejoin="round"><rect x="12" y="-24" width="176" height="146" rx="12" fill="#E8622C" stroke="${INK}" stroke-width="5"/><rect x="24" y="-12" width="152" height="122" rx="5" fill="#EAF7F6" stroke="${INK}" stroke-width="4"/><path d="M36 100L74 -4H98L60 100Z" fill="#fff" opacity=".75"/><path d="M50 2H88V25H50V48H88M112 2V26H150M150 2V48" fill="none" stroke="#D8391B" stroke-width="12"/></g>` + HOOP_ART(98, 39);
 const PACK_LOOK = { base: ["#C9973F", "#D9AC58", "#FEFFEF", "Base pack"], uncommon: ["#1FA877", "#35BC8B", "#D8FFE9", "Uncommon pack"], rare: ["#5B4BD1", "#7364E6", "#C9BEFF", "Rare pack"], legendary: ["#D98A00", "#F0A412", "#FFF1B0", "Legendary pack"],
-   daily: ["#0D7959", "#14946D", "#FFB515", "Daily pack"], subscriber: ["#5B4BD1", "#7364E6", "#FF9CC2", "Premium pack"], hoop: ["#E8622C", "#F58145", "#FFE27A", CONFIG.GAME + " pack"], held: ["#16232B", "#26394A", "#FFB515", "Bonus pack"], tale: ["#8C3FC4", "#FF6F91", "#FFE27A", "Storybook pack"] };
+   daily: ["#0D7959", "#14946D", "#FFB515", "Daily pack"], subscriber: ["#5B4BD1", "#7364E6", "#FF9CC2", "Premium pack"], hoop: ["#E8622C", "#F58145", "#FFE27A", CONFIG.GAME + " pack"], foilPack: ["#3A7BC8", "#5C9BE0", "#F4D7FF", "Foil pack"], held: ["#16232B", "#26394A", "#FFB515", "Bonus pack"], tale: ["#8C3FC4", "#FF6F91", "#FFE27A", "Storybook pack"] };
 const packSVG = kind => { kind = { uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[kind] || kind; const u = ++uid, [a, b, c, label] = PACK_LOOK[kind], zig = y => Array.from({ length: 21 }, (_, i) => `L${10 + i * 12} ${y + (i % 2 ? 7 : 0)}`).join("");
   return `<svg class="packsvg" viewBox="0 0 260 372" aria-hidden="true"><clipPath id="kp${u}"><path id="pp${u}" d="M10 8${zig(8)}V364${Array.from({ length: 21 }, (_, i) => `L${250 - i * 12} ${364 - (i % 2 ? 7 : 0)}`).join("")}Z"/></clipPath>
 <g clip-path="url(#kp${u})"><rect width="260" height="372" fill="${a}"/><g stroke="${b}" stroke-width="26">${[-260, -170, -80, 10, 100, 190, 280].map(x => `<path d="M${x} 372L${x + 270} 0"/>`).join("")}</g><rect width="260" height="42" fill="#fff" opacity=".22"/><rect y="332" width="260" height="42" fill="#fff" opacity=".22"/><path d="M22 14V38M38 14V38M54 14V38M70 14V38M86 14V38M102 14V38M118 14V38M134 14V38M150 14V38M166 14V38M182 14V38M198 14V38M214 14V38M230 14V38M22 338V360M38 338V360M54 338V360M70 338V360M86 338V360M102 338V360M118 338V360M134 338V360M150 338V360M166 338V360M182 338V360M198 338V360M214 338V360M230 338V360" stroke="${INK}" opacity=".22" stroke-width="4"/>
 ${rays(130, 208, 16, 128, c, .95)}<circle cx="130" cy="208" r="84" fill="#FEFFEF" stroke="${INK}" stroke-width="5"/><path d="M26 42Q46 170 30 330H12V42Z" fill="#fff" opacity=".2"/></g><use href="#pp${u}" fill="none" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/><path d="M11 44H249M11 330H249" stroke="${INK}" stroke-width="4"/>
-<text x="130" y="88" text-anchor="middle" class="ct out" font-size="${fit(CONFIG.GAME_NAME, 196, 34)}">${esc(CONFIG.GAME_NAME)}</text><g transform="translate(58 134) scale(.72)">${kind === "tale" ? T("translate(100 102)", [[0, 0, 74, "#FFB515"], [62, -52, 26, "#FF6F91"], [-60, 54, 22, "#9C8BFF"]].map(([x, y, r, f]) => P(`M${x} ${y - r}Q${x + r * .16} ${y - r * .16} ${x + r} ${y}Q${x + r * .16} ${y + r * .16} ${x} ${y + r}Q${x - r * .16} ${y + r * .16} ${x - r} ${y}Q${x - r * .16} ${y - r * .16} ${x} ${y - r}Z`, f)).join("")) : kind === "hoop" ? T("translate(23 30) scale(.77)", CLOCK) : kind === "held" ? ball(100, 100, 78, "#FFB515", .36) : RARITY[kind] ? T("translate(100 100) scale(3.6)", Array.from({ length: RARITY[kind].pips }, (_, i, n = RARITY[kind].pips) => `<path d="M${(i - n / 2) * 13 + 1} -13h11v26l-5.500-6l-5.500 6Z" fill="${RARITY[kind].color}" stroke="${INK}" stroke-width="1.500" stroke-linejoin="round"/>`).join("")) : T("translate(13 6) scale(.87)", CREST)}</g>
+<text x="130" y="88" text-anchor="middle" class="ct out" font-size="${fit(CONFIG.GAME_NAME, 196, 34)}">${esc(CONFIG.GAME_NAME)}</text><g transform="translate(58 134) scale(.72)">${kind === "tale" ? T("translate(100 102)", [[0, 0, 74, "#FFB515"], [62, -52, 26, "#FF6F91"], [-60, 54, 22, "#9C8BFF"]].map(([x, y, r, f]) => P(`M${x} ${y - r}Q${x + r * .16} ${y - r * .16} ${x + r} ${y}Q${x + r * .16} ${y + r * .16} ${x} ${y + r}Q${x - r * .16} ${y + r * .16} ${x - r} ${y}Q${x - r * .16} ${y - r * .16} ${x} ${y - r}Z`, f)).join("")) : kind === "hoop" ? T("translate(23 30) scale(.77)", CLOCK) : kind === "foilPack" ? T("translate(100 100) rotate(-9)", `<clipPath id="fp${u}"><rect x="-50" y="-70" width="100" height="140" rx="12"/></clipPath><g clip-path="url(#fp${u})">${RAINBOW.slice(0, 7).map((f, i) => `<path d="M${-150 + i * 34} 80L${-60 + i * 34} -80h34l-90 160Z" fill="${f}"/>`).join("")}</g><rect x="-50" y="-70" width="100" height="140" rx="12" fill="none" stroke="${INK}" stroke-width="7"/>`) + spark(62, 74, 24, "#fff") + spark(132, 124, 17, "#fff") + spark(150, 46, 13, "#FFE27A") : kind === "held" ? ball(100, 100, 78, "#FFB515", .36) : RARITY[kind] ? T("translate(100 100) scale(3.6)", Array.from({ length: RARITY[kind].pips }, (_, i, n = RARITY[kind].pips) => `<path d="M${(i - n / 2) * 13 + 1} -13h11v26l-5.500-6l-5.500 6Z" fill="${RARITY[kind].color}" stroke="${INK}" stroke-width="1.500" stroke-linejoin="round"/>`).join("")) : T("translate(13 6) scale(.87)", CREST)}</g>
 <rect x="42" y="288" width="176" height="32" rx="16" fill="${c}" stroke="${INK}" stroke-width="4.5"/><text x="130" y="310" text-anchor="middle" class="ct" font-size="16" fill="${INK}">${label}</text></svg>`; };
 /* ---------- The secret cards: one stained glass window a season, five cities in one picture. Drawn in the same 250 x 350 card space. ----------
    Every shape is cut into panes: pane() is one piece of glass, cutGlass() trims a set of panes to a shape and runs the lead around it. */
@@ -609,12 +717,13 @@ const LATTICE = `<path d="${Array.from({ length: 30 }, (_, i) => `M${i * 80 - 60
 const poster = (defs, art, x, pad, color, logo) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="600" viewBox="0 0 1200 600"><style>.ct{font-family:"Tome Titan"}.cb{font-family:"Tome Fredoka";font-weight:500}.line{fill:#fff;stroke:${INK};stroke-width:3.5px;paint-order:stroke;stroke-linejoin:round;font-weight:600}.out{fill:#FEFFEF;stroke:${INK};stroke-width:7px;paint-order:stroke;stroke-linejoin:round}</style><defs>${defs}</defs>${art}
 <rect x="${x + 2}" y="444" width="${(227.6 + pad * 2 + 4).toFixed(1)}" height="78" rx="39" fill="none" stroke="${color}" stroke-width="4"/>${say1(x + 4 + pad, 496.5, 42, "m", color, "Play free")}<image xlink:href="${logo}" href="${logo}" x="1038" y="442" width="118" height="118"/></svg>`;
 const PLAYER = "Guest player"; // someone who isn't logged in has no leaderboard name
-function scorePoster({ name, score, top, ot }, logo) {
-  const nm = name || PLAYER, px = shrink("t", nm, 455, 64), lines = [top > 1 ? `${num3(top)} catches in a row` : "", ot ? `${ot} overtime${ot > 1 ? "s" : ""}` : ""].filter(Boolean), digits = String(score).length, h = digits > 4 ? 110 : 150;
+function scorePoster({ name, score, top, ot, mode, lev, day }, logo) { // Survival lights up the stage instead of the score
+  const surv = mode === "survival", won = surv && lev > SURVIVAL.stages, lit = surv ? Math.min(lev, SURVIVAL.stages) : score;
+  const nm = name || PLAYER, px = shrink("t", nm, 455, 64), lines = surv ? [`${num3(score)} point${score === 1 ? "" : "s"}`, day ? `Run of ${new Date(day + "T12:00:00Z").toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}` : "Practice run"] : [top > 1 ? `${num3(top)} catches in a row` : "", ot ? `${ot} overtime${ot > 1 ? "s" : ""}` : ""].filter(Boolean), digits = String(lit).length, h = surv ? 128 : digits > 4 ? 110 : 150;
   return poster(`<radialGradient id="pa" gradientUnits="userSpaceOnUse" cx="350" cy="220" r="760"><stop offset="0" stop-color="#6a1747"/><stop offset=".5" stop-color="#2a0b20"/><stop offset="1" stop-color="#08060a"/></radialGradient><linearGradient id="ph" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="500"><stop offset="0" stop-color="#ffd9ec"/><stop offset=".5" stop-color="#ff5bab"/><stop offset="1" stop-color="#a5225f"/></linearGradient><filter id="pg" filterUnits="userSpaceOnUse" x="0" y="0" width="720" height="600"><feGaussianBlur stdDeviation="7" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`,
-    `<rect width="1200" height="600" fill="url(#pa)"/>${LATTICE}<g fill="none" stroke="url(#ph)" stroke-linecap="round" stroke-linejoin="round" filter="url(#pg)"><rect x="66" y="52" width="568" height="306" rx="26" fill="#ff5bab" fill-opacity=".13" stroke-width="9"/><path d="M150 330L236 90M196 330L282 90" stroke-width="4" opacity=".28"/><path d="${leds(score, 350, 98 + (150 - h) / 2, h)}" stroke="#fff0f7" stroke-width="${h / 6}"/>
-<path d="M262 392L288 520M304 403L320 532M350 406V536M396 403L380 532M438 392L412 520M272 440L320 532M304 403L412 520M428 440L380 532M396 403L288 520" stroke-width="4.5" opacity=".8"/><path d="M248 384A102 21 0 0 1 452 384" stroke-width="9" opacity=".7"/><circle cx="350" cy="334" r="52" fill="#2a0b1e" stroke="#ffd9ec" stroke-width="7"/><path d="M298 334H402M350 282V386M314 298Q340 334 314 370M386 298Q360 334 386 370" stroke="#ffd9ec" stroke-width="5"/><path d="M248 384A102 21 0 0 0 452 384" stroke-width="14"/></g>${spark(662, 70, 26, "#ffc3e0")}${spark(70, 440, 13, "#ff5bab")}
-${say1(700, 105, 46, "m", "#ff9dcc", "SHOT CLOCK", 'letter-spacing="2.76"')}${say1(698, 140 + .9075 * px, px, "t", "#fff", nm)}${lines.map((t, i) => say1(700, 276.8 + i * 57.2, 44, "f", "#ffe3f0", t)).join("")}`, 700, 30, "#ffc3e0", logo);
+    `<rect width="1200" height="600" fill="url(#pa)"/>${LATTICE}<g fill="none" stroke="url(#ph)" stroke-linecap="round" stroke-linejoin="round" filter="url(#pg)"><rect x="66" y="52" width="568" height="306" rx="26" fill="#ff5bab" fill-opacity=".13" stroke-width="9"/><path d="M150 330L236 90M196 330L282 90" stroke-width="4" opacity=".28"/><path d="${leds(lit, 350, surv ? 130 : 98 + (150 - h) / 2, h)}" stroke="#fff0f7" stroke-width="${h / 6}"/>
+<path d="${netPath(350, 384, 1.86, "all")}" stroke-width="4" opacity=".8"/><path d="M248 384A102 21 0 0 1 452 384" stroke-width="9" opacity=".7"/><circle cx="350" cy="334" r="52" fill="#2a0b1e" stroke="#ffd9ec" stroke-width="7"/><path d="M298 334H402M350 282V386M314 298Q340 334 314 370M386 298Q360 334 386 370" stroke="#ffd9ec" stroke-width="5"/><path d="M248 384A102 21 0 0 0 452 384" stroke-width="14"/></g>${spark(662, 70, 26, "#ffc3e0")}${spark(70, 440, 13, "#ff5bab")}
+${surv ? say1(350, 108, 34, "m", "#ffc3e0", won ? "ALL CLEAR" : "STAGE", 'text-anchor="middle" letter-spacing="5"') : ""}${say1(700, 105, 46, "m", "#ff9dcc", mode === "survival" ? "SURVIVAL" : "SHOT CLOCK", 'letter-spacing="2.76"')}${say1(698, 140 + .9075 * px, px, "t", "#fff", nm)}${lines.map((t, i) => say1(700, 276.8 + i * 57.2, 44, "f", "#ffe3f0", t)).join("")}`, 700, 30, "#ffc3e0", logo);
 }
 const num3 = n => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 /* Each rarity has its own light: dark and darker background, glow, lettering, and the color of its tag. */
@@ -630,7 +739,17 @@ function cardPoster({ name, item, foil, words }, logo) { // words: what to say i
 <rect x="96" y="62" width="364" height="513" rx="30" fill="#000" opacity=".66" filter="url(#ps)" transform="rotate(-4 278 300.5)"/><g transform="rotate(-4 278 300.5)">${cardSVG(item, foil).replace('<svg class="cardsvg"', '<svg x="92" y="40" width="372" height="521"')}</g>
 ${say1(560, 105 - 4, 46, "m", lo, "PLAYBOOK", 'letter-spacing="2.76"')}${say1(560, 136 + .919 * fs, fs, "f", "#fff", who)}${say1(558, 200 + .9075 * px, px, "t", "#fff", title)}<rect x="560" y="322" width="${(wideOf("f", tier) * 40 + 48).toFixed(1)}" height="64" rx="14" fill="${tag}"/>${say1(584, 367.8, 40, "f", "#10181f", tier)}`, 560, 42, lo, logo);
 }
-const posterSVG = (s, logo) => s.kind === "card" ? cardPoster(s, logo) : scorePoster(s, logo);
+const theirs = n => n + (/s$/i.test(n) ? "'" : "'s");
+/* A whole binder: how full it is, then a little card for every pocket, rarity by rarity, lit up once it's filled. */
+function binderPoster({ name, season, own, foils, tales, taleAll }, logo) {
+  const has = own.map(o => [...o].filter(c => c === "1").length), all = has.reduce((a, b) => a + b, 0), pct = fullness(all), who = theirs(name || "A reader") + " binder", px = shrink("t", who, 640, 56), R0 = 178, turn = 2 * Math.PI * R0, num = String(pct), np = num.length > 2 ? 118 : 150, nw = wideOf("t", num) * np, sw = wideOf("t", "%") * np * .5, x0 = 262 - (nw + sw + 6) / 2;
+  const row = (r, i) => { const y = 172 + i * 66, c = RARITY[r].color; return say1(520, y + 37, 32, "f", "#fff", RARITY[r].label) + [...own[i]].map((o, n) => `<rect x="${694 + n % 15 * 24.500}" y="${y + Math.floor(n / 15) * 28}" width="19" height="24" rx="4" fill="${o === "1" ? c : "#fff"}" ${o === "1" ? `stroke="#05140f" stroke-width="1.500"` : 'fill-opacity=".1"'}/>`).join("") + say1(1072, y + 37, 32, "f", c, `${has[i]}/${own[i].length}`); };
+  return poster(`<radialGradient id="pa" gradientUnits="userSpaceOnUse" cx="262" cy="270" r="860"><stop offset="0" stop-color="#14694e"/><stop offset=".5" stop-color="#0a2f25"/><stop offset="1" stop-color="#05070a"/></radialGradient><linearGradient id="pr" gradientUnits="userSpaceOnUse" x1="90" y1="90" x2="430" y2="450"><stop offset="0" stop-color="#FFE27A"/><stop offset="1" stop-color="#FFB515"/></linearGradient>`,
+    `<rect width="1200" height="600" fill="url(#pa)"/>${LATTICE}<circle cx="262" cy="270" r="${R0}" fill="#05140f" fill-opacity=".45" stroke="#fff" stroke-opacity=".14" stroke-width="34"/>${all ? `<circle cx="262" cy="270" r="${R0}" fill="none" stroke="url(#pr)" stroke-width="34" stroke-linecap="round" stroke-dasharray="${(turn * all / CARD_IDS.length).toFixed(1)} ${turn.toFixed(1)}" transform="rotate(-90 262 270)"/>` : ""}
+${say1(+x0.toFixed(1), 270 + np * .36, np, "t", "#fff", num)}${say1(+(x0 + nw + 6).toFixed(1), 270 + np * .36, np * .5, "t", "#FFC93C", "%")}${say1(262, 530, 44, "f", "#fff", `${all} of ${CARD_IDS.length} cards`, 'text-anchor="middle"')}
+${say1(520, 76, 38, "m", "#a5ffe0", `PLAYBOOK ${seasonInfo(season).name}`, 'letter-spacing="2"')}${say1(518, 92 + px * .9, px, "t", "#fff", who)}${RARITIES.map(row).join("")}${say1(822, 478, 28, "f", "#a5ffe0", `${foils}/${FOIL_IDS.length} foils`)}${say1(822, 516, 28, "f", "#a5ffe0", `${tales}/${taleAll} Storybook`)}`, 520, 22, "#a5ffe0", logo);
+}
+const posterSVG = (s, logo) => s.kind === "binder" ? binderPoster(s, logo) : s.kind === "card" ? cardPoster(s, logo) : scorePoster(s, logo);
 /* ---------- What the server does with a saved binder. Runs in the Worker, after config.js and engine.js. ---------- */
 const HEX_ID = /^sub_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function subId(raw) { let s = String(raw || "").trim().toLowerCase(); if (s && !s.startsWith("sub_")) s = "sub_" + s; return HEX_ID.test(s) ? s : null; }
@@ -658,14 +777,23 @@ async function whoIs(sub, env) {
 }
 const seen = new Map();
 /* The leaderboard: everyone's best score of each day this week, highest first. Equal scores share a place. */
-const BOARD_SQL = `WITH t AS (SELECT sub_id, day, score, RANK() OVER (ORDER BY score DESC) AS place, COUNT(*) OVER () AS n FROM rounds WHERE week = ?1)
-  SELECT t.sub_id, t.day, t.score, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, t.day, nicks.nick LIMIT 80`;
-async function boardFor(env, week, sub) {
-  const { results } = await env.DB.prepare(BOARD_SQL).bind(week, CONFIG.BOARD.show, sub || "").all();
-  const row = r => ({ place: r.place, name: r.nick || "New reader", day: r.day, score: r.score, me: !!sub && r.sub_id === sub }); // never sends anyone's id
-  return { week, of: results.length ? results[0].n : 0, top: results.filter(r => r.place <= CONFIG.BOARD.show).slice(0, 50).map(row), mine: results.filter(r => r.sub_id === sub).map(row) };
+const BOARD_SQL = `WITH t AS (SELECT sub_id, day, score, 0 AS stage, RANK() OVER (ORDER BY score DESC) AS place, COUNT(*) OVER () AS n FROM rounds WHERE week = ?1)
+  SELECT t.sub_id, t.day, t.score, t.stage, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, t.day, nicks.nick LIMIT 80`;
+/* Survival's board is for one day: the stage reached, then the score, then whoever got there first. */
+const DAY_SQL = BOARD_SQL.replace("0 AS stage", "stage").replace("ORDER BY score DESC", "ORDER BY stage DESC, score DESC, at, sub_id").replace("FROM rounds WHERE week", "FROM survival WHERE day");
+async function boardFor(env, key, sub, daily) { // key: the week, or the day for Survival
+  const { results } = await env.DB.prepare(daily ? DAY_SQL : BOARD_SQL).bind(key, CONFIG.BOARD.show, sub || "").all();
+  const row = r => ({ place: r.place, name: r.nick || "New reader", day: r.day, score: r.score, ...(daily && { stage: r.stage }), me: !!sub && r.sub_id === sub }); // never sends anyone's id
+  return { [daily ? "day" : "week"]: key, of: results.length ? results[0].n : 0, top: results.filter(r => r.place <= CONFIG.BOARD.show).slice(0, 50).map(row), mine: results.filter(r => r.sub_id === sub).map(row) };
 }
+/* One day's Shot Clock scores: the top places, and this player's. Equal scores share a place. */
+async function clockDay(env, day, sub) { const { results } = await env.DB.prepare("WITH t AS (SELECT sub_id, score, RANK() OVER (ORDER BY score DESC) AS place, COUNT(*) OVER () AS n FROM rounds WHERE day = ?1) SELECT t.sub_id, t.score, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, nicks.nick LIMIT 20").bind(day, CONFIG.DAILY.top, sub || "").all();
+  const me = results.find(r => r.sub_id === sub); return { top: results.filter(r => r.place <= CONFIG.DAILY.top).slice(0, 6).map(r => ({ place: r.place, name: r.nick || "New reader", score: r.score, me: !!sub && r.sub_id === sub })), mine: me ? { place: me.place, of: me.n } : null }; }
+const boards = async (env, day, sub) => ({ board: { ...await boardFor(env, weekOf(day), sub), ...(day >= CONFIG.DAILY.clockFrom && { today: (await clockDay(env, day, sub)).top }) }, survival: await quietly("survival board:", () => boardFor(env, day, sub, true)) });
 const keepBest = (env, sub, day, score) => env.DB.prepare("INSERT INTO rounds (sub_id, day, week, score) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(sub_id, day) DO UPDATE SET score = MAX(score, excluded.score)").bind(sub, day, weekOf(day), score).run();
+/* Daily totals, so the games can be tuned from real play: how many rounds ended at each stage or overtime, and how long they took. No player ids. */
+const tally = (env, day, kind, step, R) => env.DB.prepare("INSERT INTO totals (day, kind, step, rounds, seconds, points) VALUES (?1, ?2, ?3, 1, ?4, ?5) ON CONFLICT(day, kind, step) DO UPDATE SET rounds = rounds + 1, seconds = seconds + excluded.seconds, points = points + excluded.points").bind(day, kind, step, Math.round(R.t / HOOP.tps), R.score).run();
+const keepDay = (env, sub, day, stage, score, at) => env.DB.prepare("INSERT INTO survival (sub_id, day, stage, score, at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(sub_id, day) DO UPDATE SET stage = excluded.stage, score = excluded.score, at = excluded.at WHERE (excluded.stage, excluded.score) > (stage, score)").bind(sub, day, stage, score, at).run();
 /* Everyone starts with a name made up from two word lists. Logged-in readers can type their own, see setName below. */
 const NICK_A = ["Dusty","Golden","Midnight","Paperback","Hardcover","Speedy","Clever","Cosmic","Velvet","Thunder","Sunny","Mighty","Quiet","Lucky","Rocket","Marble","Neon","Copper","Jolly","Swift","Brave","Electric","Frosty","Maple","Turbo","Silver","Wild","Humble","Royal","Zigzag"];
 const NICK_B = ["Bookworm","Page","Chapter","Bookmark","Author","Novel","Footnote","Librarian","Inkwell","Epilogue","Paragraph","Atlas","Almanac","Scribe","Quill","Index","Preface","Sequel","Storyteller","Dribbler","Rebounder","Swish","Hooper","Backboard","Crossover","Sixth Man","Buzzer","Point Guard","Fast Break","Layup"];
@@ -698,8 +826,12 @@ const newSeed = () => [...crypto.getRandomValues(new Uint8Array(10))].map(x => x
 /* Someone who isn't logged in plays on a signed seed. If they log in the same day, their best round can be checked and counted. */
 const sign = async (env, t) => { const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("guest round " + t + " " + (env.TOME_INTERNAL_TOKEN || env.BEEHIIV_API_KEY || ""))); return [...new Uint8Array(h).slice(0, 10)].map(x => x.toString(16).padStart(2, "0")).join(""); };
 async function guestSeed(env, now) { const t = now.toString(36) + "." + Math.floor(secureRandom() * 1e9).toString(36); return "g." + t + "." + await sign(env, t); }
-async function guestRound(env, g, now) { const m = g && /^g\.(([0-9a-z]{6,10})\.[0-9a-z]{1,7})\.([0-9a-f]{20})$/.exec(g.seed); if (!m || m[3] !== await sign(env, m[1])) return null;
-  const at = parseInt(m[2], 36), R = dayKey(at) === dayKey(now) && replay(g.seed, g.moves); return R && R.score && R.t / HOOP.tps * 1000 <= now - at + 3000 ? R : null; }
+async function guestRound(env, g, now, mode = "clock") { const m = g && /^g\.(([0-9a-z]{6,10})\.[0-9a-z]{1,7})\.([0-9a-f]{20})$/.exec(g.seed); if (!m || m[3] !== await sign(env, m[1])) return null;
+  const at = parseInt(m[2], 36); if (dayKey(at) !== dayKey(now)) return null; const parts = mode === "survival" ? g.stages : [g.moves]; if (!Array.isArray(parts) || !parts.length || parts.length > SURVIVAL.stages) return null;
+  let R = null, ticks = 0; for (const p of parts) { if (R && !R.cleared) return null; R = replay(g.seed, p, dayKey(at), mode, R && { ...carryOf(R), lev: R.lev + 1 }); if (!R) return null; ticks += R.t; } return R.score && ticks / HOOP.tps * 1000 <= now - at + 3000 ? R : null; }
+/* The daily run's seed: the same for everyone that day, and made with the server's own secret, so nobody can work out tomorrow's. It is only ever sent for today. */
+const daySeed = async (env, day) => "day." + await sign(env, "survival on " + day);
+const AGAIN = 8e3; // a daily try started this recently can be started again without using another, once
 const LATE = 15 * 6e4; // a round begun before midnight may finish a little after it, and a week is settled once those are in
 /* Gifts. An admin (a subscription id in the admins table) sends packs to one player or to everyone who has a binder.
    Each binder remembers the last gift it has seen, so each one arrives once, and a new binder starts after the gifts already sent. */
@@ -734,10 +866,12 @@ async function makeShare(env, sub, key, data, now) { // the same score or card s
   await env.DB.prepare("INSERT INTO shares (code, sub_id, item, data, made_at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(item) DO NOTHING").bind(newCode(), sub, key, JSON.stringify(data), new Date(now).toISOString()).run();
   return (await env.DB.prepare("SELECT code FROM shares WHERE item = ?1").bind(key).first()).code;
 }
+const modeOf = m => m === "survival" ? "survival" : "clock", shotOf = R => ({ score: R.score, top: R.top, ot: R.ot, ...(R.mode === "survival" && { mode: R.mode, lev: stageOf(R) }) });
 async function shareFor(env, sub, body, now) {
-  if (!sub) { const R = await guestRound(env, body.guest, now); return R ? { code: await makeShare(env, null, "guest|" + body.guest.seed, { kind: "score", score: R.score, top: R.top, ot: R.ot }, now) } : { error: "round" }; }
+  if (!sub) { const mode = modeOf(body.guest && body.guest.mode), R = await guestRound(env, body.guest, now, mode); return R ? { code: await makeShare(env, null, "guest|" + body.guest.seed + (mode === "clock" ? "" : `|${mode}|${stageOf(R)}`), { kind: "score", ...shotOf(R) }, now) } : { error: "round" }; }
   const row = await env.DB.prepare("SELECT state FROM binders WHERE sub_id = ?1").bind(sub).first(), S = row && JSON.parse(row.state); if (!S) return { error: "none" }; await nickFor(env, sub);
-  if (body.kind === "score") { const T = S.shot; return T && T.score ? { code: await makeShare(env, sub, `${sub}|${T.seed}`, { kind: "score", score: T.score, top: T.top, ot: T.ot }, now) } : { error: "none" }; } // the last round the server replayed, never a number from the page
+  if (body.kind === "score") { const T = S.shot; return T && T.score ? { code: await makeShare(env, sub, `${sub}|${T.seed}`, { kind: "score", score: T.score, top: T.top, ot: T.ot, ...(T.mode && { mode: T.mode, lev: T.lev, ...(T.day && { day: T.day }) }) }, now) } : { error: "none" }; } // the last round the server replayed, never a number from the page
+  if (body.kind === "binder") { const B = [S.cur, ...S.shelf].find(b => b.season === body.season) || S.cur, D = binderSum(B); return ownedCount(B) ? { code: await makeShare(env, sub, `${sub}|binder|${B.season}|${D.own.join(".")}|${D.foils}|${D.tales}`, { kind: "binder", ...D }, now) } : { error: "none" }; } // the counts as they are now: the link keeps them
   const item = String(body.item), all = [S.cur, ...S.shelf], foil = body.foil === true, has = /^[a-z0-9]+-secret$/.test(item) ? all.some(B => B.secret && secretOf(B.season) === item) : all.some(B => Object.hasOwn(B.cards, item) && B.cards[item].n > 0 && (!foil || B.cards[item].f > 0)); // only a card they have
   return has ? { code: await makeShare(env, sub, `${sub}|${item}${foil ? "|foil" : ""}`, { kind: "card", item, foil }, now) } : { error: "none" };
 }
@@ -754,7 +888,10 @@ async function friendPack(env, sub, day, now) { // the week is unique for each o
 }
 const quietly = async (what, p) => { try { return await p(); } catch (e) { console.error(what, e && e.message); return null; } }; // sharing never stands in the way of a binder or a pack
 /* The page behind a link. X and other apps read the picture's address from it; people see the picture and a Play button. */
-const shareWords = s => s.kind === "card" ? { title: `${s.name} ${rarityOf(s.item) === "secret" ? "earned" : "pulled"} ${titleOf(s.item)}`, about: `${tierOf(s.item, s.foil)} card in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
+const inBinder = s => s.own.join("").split("1").length - 1;
+const shareWords = s => s.kind === "binder" ? { title: `${theirs(s.name || "A reader")} ${CONFIG.GAME_NAME} binder is ${fullness(inBinder(s))}% full`, about: `${inBinder(s)} of ${CARD_IDS.length} cards collected in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
+  : s.kind === "card" ? { title: `${s.name} ${rarityOf(s.item) === "secret" ? "earned" : "pulled"} ${titleOf(s.item)}`, about: `${tierOf(s.item, s.foil)} card in ${CONFIG.GAME_NAME}, a free collecting game from Tome Collective.`, ask: "Open a free pack every day and fill a binder of your own.", go: "" }
+  : s.mode === "survival" ? { title: `${s.name || PLAYER} ${s.lev > SURVIVAL.stages ? `cleared all ${SURVIVAL.stages} stages` : `reached stage ${s.lev}`} in ${CONFIG.GAME} Survival`, about: `${s.day ? "Everyone gets the same run each day. " : ""}Survival is a free arcade game from Tome Collective.`, ask: "Every stage has its own twist, and three misses in one stage end the run. See how far you get.", go: "#survival" }
   : { title: `${s.name || PLAYER} scored ${num3(s.score)} on ${CONFIG.GAME}`, about: `${CONFIG.GAME} is a free arcade game from Tome Collective.`, ask: "Catch the basketballs, beat the clock and see how you do.", go: "#play" };
 function sharePage(s, code, origin) {
   const w = shareWords(s), t = esc(w.title), at = `${origin}/s/${code}`, tag = (k, v) => `<meta ${k.startsWith("og:") ? "property" : "name"}="${k}" content="${esc(v)}">`;
@@ -770,7 +907,7 @@ async function openShare(request, env, path, paint) {
   if (!m[2]) return sharePage(s, m[1], url.origin);
   const head = { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex" }, key = m[1] + s.name; let png = drawn.get(key);
   if (!png) { if (env.LIMITER) { const r = await quietly("limit:", () => env.LIMITER.limit({ key: "pic " + (request.headers.get("CF-Connecting-IP") || "none") })); if (r && !r.success) return new Response("Try again in a minute", { status: 429 }); }
-    try { png = await paint(s); } catch (e) { console.error("picture:", e && e.message); return Response.redirect(url.origin + `/share/${s.kind}.png`, 302); } // a plain picture of the game instead
+    try { png = await paint(s); } catch (e) { console.error("picture:", e && e.message); return Response.redirect(url.origin + `/share/${s.kind === "score" ? "score" : "card"}.png`, 302); } // a plain picture of the game instead
     if (drawn.size >= 24) drawn.delete(drawn.keys().next().value); drawn.set(key, png); }
   return new Response(request.method === "HEAD" ? null : png, { headers: head });
 }
@@ -781,8 +918,8 @@ async function handleApi(request, env, path) {
   if (!PATHS.includes(path)) return reply({ error: "path" }, 404);
   if (env.LIMITER) { try { const r = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") || "none" }); if (!r.success) return reply({ error: "slow" }, 429); } catch {} }
   const now = Date.now(), day = dayKey(now), sub = subId(request.headers.get("X-Tome-Sub"));
-  if (path === "/api/board" && !sub) return reply({ now, board: await boardFor(env, weekOf(day), null) }); // anyone may look
-  if (path === "/api/guest") return reply({ now, seed: await guestSeed(env, now) });
+  if (path === "/api/board" && !sub) return reply({ now, ...await boards(env, day, null) }); // anyone may look
+  if (path === "/api/guest") return reply({ now, day, seed: await guestSeed(env, now) });
   if (!sub && path !== "/api/share") return reply({ error: "who" }, 401);
   const text = await request.text(); if (text.length > 250000) return reply({ error: "big" }, 413);
   let body; try { body = JSON.parse(text || "{}") || {}; } catch { return reply({ error: "json" }, 400); }
@@ -790,31 +927,38 @@ async function handleApi(request, env, path) {
   const who = await whoIs(sub, env);
   if (who.error) { console.error("binder check:", who.error); return reply({ error: "busy" }, 503); }
   if (!who.known) return reply({ error: "who" }, 401);
-  if (path === "/api/board") return reply({ now, board: await boardFor(env, weekOf(day), sub) });
+  if (path === "/api/board") return reply({ now, ...await boards(env, day, sub) });
   if (path === "/api/nick") { // no name in the request: a new made-up one
     const t = body.name === undefined ? { name: await nickFor(env, sub, true) } : await setName(env, sub, body.name); if (t.error) return reply({ error: t.error }, 400);
-    return reply({ now, nick: t.name, board: await boardFor(env, weekOf(day), sub) }); }
+    return reply({ now, nick: t.name, ...await boards(env, day, sub) }); }
   if (path === "/api/admin") return await isAdmin(env, sub) ? reply(await adminDesk(env, sub, body, now)) : reply({ error: "path" }, 404);
   if (path === "/api/share") { const r = await shareFor(env, sub, body, now); return reply({ now, ...r }, r.error ? 400 : 200); }
   let friend = null;
   const G = path === "/api/me" ? await guestRound(env, body.guest, now) : null;
   for (let go = 0; go < 6; go++) { // two devices at once: the second one re-reads and tries again, so nothing happens twice
     const row = await env.DB.prepare("SELECT state, ver FROM binders WHERE sub_id = ?1").bind(sub).first();
-    let write = !row, result = null, seed = null, moved = 0; const S = row ? JSON.parse(row.state) : freshState(day);
+    let write = !row, result = null, seed = null, played = null, moved = 0; const S = row ? JSON.parse(row.state) : freshState(day);
     if (moveCards(S)) write = true;
     const live = S.live && now - S.live.at < 36e5 && (S.live.day === day || dayKey(now - LATE) === S.live.day) ? S.live : null; // the round being played
     if (path === "/api/finish" && live && body.seed === live.seed) { // replay it: the score is worked out here, never sent by the page
-      const R = replay(live.seed, body.moves), quick = R && R.t / HOOP.tps * 1000 > now - live.at + 3000; // longer than the time that has passed
+      const R = replay(live.seed, body.moves, live.day), quick = R && R.t / HOOP.tps * 1000 > now - live.at + 3000; // longer than the time that has passed
       if (!R || quick) return reply({ error: "round" }, 400);
-      result = roundSum(R); S.shot = { seed: live.seed, score: R.score, top: R.top, ot: R.ot }; if (S.today.d === live.day) result.up = endRound(S, R.score);
-      else if (R.score) { const k = weekOf(live.day), w = k === S.week.k ? S.week : (S.due = S.due || freshWeek(k)); w.days[live.day] = Math.max(w.days[live.day] || 0, R.score); }
+      result = roundSum(R); played = [live.day, "clock", R.ot, R]; S.shot = { seed: live.seed, ...shotOf(R) };
+      if (S.today.d === live.day) result.up = endRound(S, R.score);
+      else if (R.score) { const k = weekOf(live.day), w = k === S.week.k ? S.week : (S.due = S.due || freshWeek(k)); w.days[live.day] = Math.max(w.days[live.day] || 0, R.score); if (live.day >= CONFIG.DAILY.clockFrom) { S.dayDue = S.dayDue || freshDaily(live.day); if (S.dayDue.d === live.day) S.dayDue.round = w.days[live.day]; } }
       if (live.day !== day && live.first) S.held++; // finished just after midnight: that day's pack is kept for them
       if (R.score) await keepBest(env, sub, live.day, R.score);
       S.live = null; write = true;
     }
+    if (S.run && S.run.d !== day && S.run.d !== dayKey(now - LATE)) { S.run = null; write = true; } // yesterday's run is over, once a stage begun before midnight has had time to come in
+    const run = S.run; if (path === "/api/finish" && run && run.at && body.id === run.id && body.stage === run.lev) { // one stage of the daily run
+      const R = replay(await daySeed(env, run.d), body.moves, run.d, "survival", run); if (!R || R.t / HOOP.tps * 1000 > now - run.at + 3000) return reply({ error: "round" }, 400);
+      result = { ...roundSum(R), ...endStage(S, R) }; played = [run.d, "survival", run.lev + 1, R]; S.shot = { seed: `${run.id}.${stageOf(R)}.${R.score}`, ...shotOf(R), day: run.d }; await quietly("survival:", () => keepDay(env, sub, run.d, stageOf(R), R.score, now)); write = true;
+    }
     if ((!row || path === "/api/me") && await openGifts(env, S, sub, !row)) write = true;
     const roll = rollTo(S, day); write = write || roll.changed; S.subscriber = who.extra;
     if (G) { endRound(S, G.score); moved = G.score; await keepBest(env, sub, day, G.score); write = true; }
+    if (S.dayDue && dayKey(now - LATE) > S.dayDue.d) { const D = S.dayDue, b = D.best ? await quietly("survival place:", () => boardFor(env, D.d, sub, true)) : { mine: [] }; if (b) { settleDay(S, b.mine[0] ? { place: b.mine[0].place, of: b.of } : null, D.round ? (await clockDay(env, D.d, sub)).mine : null); write = true; } }
     if (S.due && weekOf(dayKey(now - LATE)) > S.due.k) { const b = await boardFor(env, S.due.k, sub); settleWeek(S, b.mine[0] ? { place: b.mine[0].place, of: b.of, score: b.mine[0].score } : null); write = true; }
     const rid = /^[\w-]{8,40}$/.test(body.rid) ? body.rid : "", again = rid && S.sent && S.sent.rid === rid; // the reply got lost and the page asked again: same cards, nothing opened twice
     if (again) result = S.sent.result;
@@ -822,8 +966,13 @@ async function handleApi(request, env, path) {
     if (path === "/api/swap" && !again) { result = RARITIES.includes(body.rarity) ? exchange(S, body.rarity, secureRandom) : null; write = write || !!result; }
     if (path === "/api/open" && result && !again && S.stats.packs === 1 && CONFIG.SHARE.friend) { friend = friend || await quietly("friend:", () => friendPack(env, sub, day, now)); if (friend) { S.held += CONFIG.SHARE.friend; result.rewards.push(friend); } }
     if ((path === "/api/open" || path === "/api/swap") && result && !again && rid) S.sent = { rid, result };
-    if (path === "/api/start") { seed = newSeed(); S.live = { day, at: now, seed, first: !S.today.round.n }; write = true; }
-    if (path === "/api/me" && body.saw) { const news = body.saw === "gift" ? S.gave : S.last; if (news) { news.seen = true; write = true; } }
+    if (path === "/api/start" && body.mode !== "survival") { seed = newSeed(); S.live = { day, at: now, seed, first: !S.today.round.n }; write = true; }
+    if (path === "/api/start" && body.mode === "survival") { const at = runNow(S), soon = at && at.at && !at.again && now - at.at < AGAIN; // soon: the reply got lost, or the page closed right away, so the same stage may start once more
+      if (soon) { at.again = true; at.at = now; seed = true; } else if (at && !at.at && body.next === true) { at.at = now; seed = true; } // the next stage of a run that was waiting
+      else if (body.next === true) { if (at) { S.run = null; write = true; } } // left in the middle of a stage: that run is over
+      else if (startRun(S, newSeed(), now)) seed = true;
+      if (seed) { seed = await daySeed(env, day); write = true; } }
+    if (path === "/api/me" && body.saw) { const news = body.saw === "gift" ? S.gave : body.saw === "day" ? S.dayLast : S.last; if (news) { news.seen = true; write = true; } }
     if (write) {
       const s = JSON.stringify(S), at = new Date(now).toISOString();
       const w = row ? await env.DB.prepare("UPDATE binders SET state = ?2, ver = ver + 1, updated_at = ?3 WHERE sub_id = ?1 AND ver = ?4").bind(sub, s, at, row.ver).run()
@@ -831,9 +980,10 @@ async function handleApi(request, env, path) {
       if (!w.meta.changes) continue;
       if (!row && body.from && who.active) await quietly("from:", () => cameFrom(env, sub, String(body.from)));
     }
-    const { sent, live: open, gift, shot, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed };
-    if (path === "/api/me" || path === "/api/finish" || path === "/api/start") { out.nick = await nickFor(env, sub); out.board = await boardFor(env, weekOf(day), sub); }
+    const { sent, live: open, gift, shot, ...state } = S, out = { now, state, result, moved, newSeason: roll.newSeason, seed, day };
+    if (path === "/api/me" || path === "/api/finish" || path === "/api/start") { out.nick = await nickFor(env, sub); Object.assign(out, await boards(env, day, sub)); }
     if (path === "/api/me") out.admin = await isAdmin(env, sub);
+    if (played) await quietly("totals:", () => tally(env, ...played));
     return reply(out);
   }
   return reply({ error: "busy" }, 503);
