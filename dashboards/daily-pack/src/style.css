@@ -132,7 +132,8 @@ p{margin:0}svg{display:block}[hidden]{display:none!important}
 .rail{display:none}.touch .rail{display:block;position:relative;height:66px;margin:22px 4px 2px;border:4px solid var(--ink);border-radius:20px;background:linear-gradient(#0A5A42,#0A5A42) center/calc(100% - 56px) 8px no-repeat,#FEFFEF;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .knob{position:absolute;left:0;top:50%;width:84px;height:50px;margin:-25px 0 0 -42px;border:4px solid var(--ink);border-radius:17px;background:var(--gold);color:var(--ink);display:grid;place-items:center;will-change:transform;pointer-events:none}.knob svg{width:50px}.rail.held .knob{background:#FFD65C;box-shadow:0 0 0 5px rgba(255,181,21,.4)}
 .touch .court{height:min(50vh,520px)}.touch .tome{scroll-margin-bottom:calc(92px + env(safe-area-inset-bottom))}.touch #v-play .tome::after{display:none}
-@media(max-height:720px){.touch #cintro{display:none}.touch #gtitle{margin-bottom:12px}}
+@media(max-height:720px){.touch #cintro{display:none}.touch .gamehead{margin-bottom:12px}}
+@media(max-height:620px){.touch .court.play{height:calc(50vh - 44px)}} /* a small phone: the score and the misses stay in view while you play */
 .key{display:flex;gap:8px 20px;flex-wrap:wrap;justify-content:center;font-weight:600;margin-bottom:24px}.key span{display:inline-flex;align-items:center;gap:7px}.key svg{width:32px;height:32px}
 .playgrid{display:grid;gap:0 26px;grid-template-columns:minmax(0,1fr);margin-bottom:26px}.playgrid #board{align-self:start}.how{margin:0;padding-left:20px;display:grid;gap:8px;font-size:16px}
 .bdtop{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}.bdtop h2{margin:0}
@@ -186,13 +187,13 @@ a.btn{text-decoration:none;display:inline-block}
 @media(max-height:760px){.mcard.big .mhold{width:max(190px,min(100%,300px,calc((100dvh - 300px)*.714)))}}
 .mcard.share{max-width:520px}.share .pic{margin:12px 0 14px;border:3px solid var(--ink);border-radius:14px;overflow:hidden;background:#0a1512;aspect-ratio:2}.share .pic img{display:block;width:100%;height:100%}.share .pic[aria-busy]{animation:picwait 1.1s ease-in-out infinite alternate}@keyframes picwait{to{background:#1d3a30}}@media (prefers-reduced-motion:reduce){.share .pic[aria-busy]{animation:none}}.share .note{margin-top:10px}.share .note:empty{display:none}.share .row+.row,.share .note+.row{margin-top:12px}.share a.btn{display:inline-grid;place-items:center}
 @media (max-width:360px){.court .msg{gap:8px;padding:8px}.court .msg h2{font-size:23px}.court .msg p{font-size:15px;line-height:1.3;margin:0}.court .msg .row{gap:8px 10px}.court .msg .btn{font-size:16px;padding:10px 14px 12px}}
-.modes{display:inline-flex;border:3px solid var(--ink);border-radius:99px;background:var(--panel);padding:4px;margin-bottom:14px;box-shadow:0 4px 0 var(--ink)}.modes button{font:400 17px/1 "Titan One",sans-serif;color:var(--ink);background:none;border:0;border-radius:99px;padding:12px 18px;min-height:44px;cursor:pointer}.modes button[aria-current]{background:var(--gold)}.modes button:disabled{cursor:default}
+.modes{display:inline-flex;border:3px solid var(--ink);border-radius:99px;background:var(--panel);padding:4px;flex:none;box-shadow:0 4px 0 var(--ink)}.modes button{font:400 17px/1 "Titan One",sans-serif;color:var(--ink);background:none;border:0;border-radius:99px;padding:12px 18px;min-height:44px;cursor:pointer}.modes button[aria-current]{background:var(--gold)}.modes button:disabled{cursor:default}
 .lives{display:inline-flex;gap:5px;vertical-align:middle}.lives i{width:20px;height:20px;border-radius:50%;border:3px solid var(--ink);background:#F58A3C}.lives i.x{background:rgba(254,255,239,.25);position:relative}.lives i.x::after{content:"";position:absolute;inset:-4px;background:linear-gradient(45deg,transparent 42%,#FF6F5E 42% 58%,transparent 58%),linear-gradient(-45deg,transparent 42%,#FF6F5E 42% 58%,transparent 58%)}
-.hud #cmult[hidden]{display:none}.hud #cmult[hidden]+#cpage{grid-column:2/4}
-@media (min-width:700px){.modes{float:right;margin:8px 0 0 16px}}
-@media (max-width:600px){#gtitle{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+.hud #cmult[hidden]{display:none}
+.gamehead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;margin-bottom:10px}#gtitle{margin:0}#gmode{margin:2px 0 0;font:400 22px/1.1 "Titan One",sans-serif;color:var(--ink)}
+@media (max-width:600px){#gtitle{font-size:25px;line-height:1.05}#gmode{font-size:15px}.modes button{font-size:15px;padding:12px 12px}.gamehead{gap:8px;margin-bottom:12px}}
 @media (max-width:360px){.hud #cscore{font-size:31px}.lives i{width:15px;height:15px}.lives{gap:2px}}
-.tally.lv .bar{display:none}.tally.lv #tnote{grid-column:1/-1;font:400 17px/1.1 "Titan One",sans-serif}.pips i.no{background:#FF6F5E}
+.hud.live{grid-template-columns:auto minmax(0,1fr) auto auto}.hud.live #cscore{white-space:nowrap}@media (max-width:430px){.hud.live #cscore{font-size:26px}}@media (max-width:360px){.hud.live{gap:10px 7px}.hud.live #cscore{font-size:21px}}.tally.lv .bar{display:none}.tally.lv #tnote{grid-column:1/-1;font:400 17px/1.1 "Titan One",sans-serif}.pips i.no{background:#FF6F5E}.tally.lv .pips{gap:2px}.tally.lv .pips i{border-width:2px;border-radius:5px}
 .week.three{grid-template-columns:repeat(3,minmax(0,1fr))}.week.three b{font-size:16px}
 .modes .dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#F2503B;border:2px solid var(--ink);margin-left:7px;vertical-align:1px}.modes .dot span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .court .msg .tries{font-weight:600;font-size:15px;margin:0}

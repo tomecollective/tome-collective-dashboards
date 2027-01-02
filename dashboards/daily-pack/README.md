@@ -23,13 +23,15 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   overtime is faster than the last. Everything but gold falls straight until then. Lights change and the crowd grows
   with each stretch. A ball that isn't caught cleanly bounces off the rim.
 - **Points** are dated in `SCORING` (`src/round.js`), so a round always scores by the rules of its own day. From the board that starts
-  January 4, 2027: basket 2, gold 3, rebound 1, and 3, 4 and 2 from the third overtime. A swish (dead center, first touch) adds 2. Swish and rebound
+  January 4, 2027: basket 2, gold 3, rebound 1, and 3, 4 and 2 from the third overtime. A swish (dead center, first touch) adds 2; before that day it shows without points. Swish and rebound
   points count for the score but not toward overtime, which takes 40 points, then 50, 50, 75 and 5 more each time after that.
-- **Survival** is the daily challenge: 10 stages of 10 balls with no clock, laid out from one seed a day that the Worker makes from its own secret, so
+- **Shot Clock has two modes**, named in `MODES` (`src/config.js`): Top score mode, the timed game above with points, and Survival mode.
+- **Survival mode** is the daily challenge: 10 stages of 20 balls with no clock and no points, laid out from one seed a day that the Worker makes from its own secret, so
   everyone gets the same run. Each stage is faster and has a twist (`TWISTS`), and later ones mix two. Three misses in one stage end the run. A miss is a
   ball that gets past, or a whistle or brick in the net. Three tries a day. The run is saved after each stage and waits until midnight Central, on any device;
-  leaving in the middle of a stage ends the try. The day's board goes by stage, then score, then who got there first. Guests play practice runs.
-- **Foil packs:** one for clearing stage 2 of the day's run, and one for the top 3 of Survival and of Shot Clock each day, at most one of those a day per player
+  leaving in the middle of a stage ends the try. The day's board goes by stage, then balls caught (the `score` column), then who got there first. Guests play practice runs.
+  Raise `SURVIVAL.v` in `src/round.js` with any change that a run under way can't survive: that day starts over for everyone, and foils already earned stay.
+- **Foil packs:** one for clearing stage 1 of the day's run, and one for the top 3 of each mode each day, at most one of those a day per player
   (`DAILY` in `src/config.js`). A player with all 60 foils gets an uncommon card instead.
 - **Try Monday's points early:** `?practice` on the game's address plays Shot Clock with the January 4 points. Nothing is sent or saved.
 - **Totals:** `totals` counts rounds, seconds and points per day, by how far they got. No player ids.
