@@ -27,8 +27,8 @@ const CONFIG = {
   BOARD: { show: 25, packs: [{ to: 1, packs: 3, tales: 1 }, { to: 3, packs: 2, legends: 1 }, { to: 10, packs: 1, rares: 1 }, { to: 25, packs: 1 }] },
   // Survival, the daily challenge. Everyone gets the same run that day. tries: how many count. clear: clear this many stages for a foil pack, once a day.
   // top: this many places on the day's board get one more after midnight, and so do the day's best Shot Clock scores from clockFrom on. most: how many of those one player can get for one day.
-  // The stages themselves are SURVIVAL in src/round.js.
-  DAILY: { tries: 3, clear: 1, top: 3, clockFrom: "2027-01-04", most: 1 },
+  // The stages themselves are SURVIVAL in src/round.js. from: the day it opens on the live site. Until then there is one Shot Clock, with no modes to pick. The private preview always shows both.
+  DAILY: { from: "2027-01-04", tries: 3, clear: 1, top: 3, clockFrom: "2027-01-04", most: 1 },
   // High scores from before this day don't count. Shot Clock went from 15-second quarters to 10 the night before.
   SCORES_FROM: "2027-01-01",
   // Sharing a score or a card (live site only). The link's page is /s/<code> and its preview is a picture drawn in src/share.js. Nothing is given for sharing or posting.

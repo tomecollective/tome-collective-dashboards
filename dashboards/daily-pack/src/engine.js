@@ -105,6 +105,7 @@ function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; con
 const freshDaily = d => ({ d, v: SURVIVAL.v, n: 0, s: [], best: null, clear: false });
 const dailyOf = S => S.daily && S.daily.d === S.today.d ? S.daily : freshDaily(S.today.d);
 const triesLeft = S => Math.max(0, CONFIG.DAILY.tries - dailyOf(S).n);
+const survivalOpen = day => day >= CONFIG.DAILY.from;
 const further = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); // the stage first, then the balls caught
 /* When the rules of the run change in the middle of a day, that day starts over: a run under way can't go on, and everyone gets their tries back. A foil pack already earned stays earned. */
 function newRules(S) { let w = false; if (S.run && S.run.v !== SURVIVAL.v) { S.run = null; w = true; } if (S.daily && S.daily.v !== SURVIVAL.v) { S.daily = { ...freshDaily(S.daily.d), clear: S.daily.clear }; w = true; } return w; }

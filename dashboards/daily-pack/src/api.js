@@ -215,6 +215,7 @@ async function handleApi(request, env, path) {
     if (path === "/api/open" && result && !again && S.stats.packs === 1 && CONFIG.SHARE.friend) { friend = friend || await quietly("friend:", () => friendPack(env, sub, day, now)); if (friend) { S.held += CONFIG.SHARE.friend; result.rewards.push(friend); } }
     if ((path === "/api/open" || path === "/api/swap") && result && !again && rid) S.sent = { rid, result };
     if (path === "/api/start" && body.mode !== "survival") { seed = newSeed(); S.live = { day, at: now, seed, first: !S.today.round.n }; write = true; }
+    if (path === "/api/start" && body.mode === "survival" && !survivalOpen(day)) return reply({ error: "round" }, 400);
     if (path === "/api/start" && body.mode === "survival") { const at = runNow(S), soon = at && at.at && !at.again && now - at.at < AGAIN; // soon: the reply got lost, or the page closed right away, so the same stage may start once more
       if (soon) { at.again = true; at.at = now; seed = true; } else if (at && !at.at && body.next === true) { at.at = now; seed = true; } // the next stage of a run that was waiting
       else if (body.next === true) { if (at) { S.run = null; write = true; } } // left in the middle of a stage: that run is over
