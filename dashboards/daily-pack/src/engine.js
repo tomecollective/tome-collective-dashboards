@@ -44,7 +44,8 @@ function mend(S) { // saves from the earlier previews
 /* Moves the save to `day`: new packs each day, a new binder each season. */
 function rollTo(S, day) {
   let changed = false, newSeason = false;
-  if (S.today.d !== day) { S.today = freshDay(day); changed = true; }
+  if (S.today.d !== day) { const was = S.today, D = S.daily && S.daily.d === was.d ? S.daily : null, best = was.d >= CONFIG.DAILY.clockFrom ? was.round.best : 0; // a finished day whose places aren't settled yet
+    if (D || best) S.dayDue = { ...(D || freshDaily(was.d)), round: best }; S.daily = null; S.today = freshDay(day); changed = true; }
   const k = weekOf(day); if (k !== S.week.k) { if (weekBest(S.week)) S.due = S.week; S.week = freshWeek(k); changed = true; } // due: a finished week whose place isn't settled yet
   const q = quarterOf(day);
   if (q !== S.cur.season) {
@@ -56,8 +57,8 @@ function rollTo(S, day) {
 const liveStreak = S => S.streak.last && daysBetween(S.streak.last, S.today.d) <= 1 ? S.streak.n : 0;
 /* How many boxes of the track are checked. It starts again the day after the last box, and a missed day empties it. */
 const trackDay = S => { const n = liveStreak(S), L = CONFIG.STREAK.days; return n && S.streak.last === S.today.d ? (n - 1) % L + 1 : n % L; };
-const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "tale" && S.tale > 0) || (k === "uncommonPack" && S.uncommonPack > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
-const PACKS = ["daily", "subscriber", "hoop", "held", "uncommonPack", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
+const packReady = (S, k) => !S.today.opened[k] && (k === "daily" || (k === "subscriber" && CONFIG.SUBSCRIBER_EXTRA_PACK && S.subscriber) || (k === "hoop" && S.today.round.n > 0)) || (k === "held" && S.held > 0) || (k === "foilPack" && S.foilPack > 0) || (k === "tale" && S.tale > 0) || (k === "uncommonPack" && S.uncommonPack > 0) || (k === "rarePack" && S.rarePack > 0) || (k === "legendPack" && S.legendPack > 0);
+const PACKS = ["daily", "subscriber", "hoop", "foilPack", "held", "uncommonPack", "rarePack", "legendPack", "tale"], packsReady = S => PACKS.filter(k => packReady(S, k));
 
 function rollRarity(rnd) { let x = rnd() * 100; for (const r in CONFIG.RATES) { x -= CONFIG.RATES[r]; if (x < 0) return r; } return "base"; }
 const rollCard = (rnd, season) => { let r = rollRarity(rnd); if (r === "story") { const s = storiesOf(season); if (s.length) return s[Math.floor(rnd() * s.length)]; r = "legendary"; } return CAST[Math.floor(rnd() * CAST.length)].id + "-" + r; };
@@ -77,6 +78,9 @@ const justFilled = S => { if (S.cur.toldFull || ownedCount(S.cur) < CARD_IDS.len
 /* Opens a pack: cards go in the binder at once, so closing the page mid-reveal loses nothing. */
 function openPack(S, kind, rnd = Math.random) {
   if (!packReady(S, kind)) return null;
+  if (kind === "foilPack") { S.foilPack--; S.stats.packs++; const had = new Set(Object.keys(S.cur.cards)), id = freeFoil(S, rnd); // one foil you don't have yet. Once they're all found, an uncommon card instead
+    if (id) return { kind, single: true, rewards: [], cards: [{ id, isNew: !had.has(id), foil: true, newFoil: true }], full: justFilled(S) };
+    const left = missingOf(S.cur, "uncommon"), pool = left.length ? left : idsOf("uncommon"), u = pool[Math.floor(rnd() * pool.length)]; return { kind, single: true, rewards: [], cards: [{ id: u, isNew: give(S, u), foil: false }], full: justFilled(S) }; }
   const one = { tale: "story", uncommonPack: "uncommon", rarePack: "rare", legendPack: "legendary" }[kind];
   if (one) { S[kind]--; S.stats.packs++; const left = missingOf(S.cur, one), pool = left.length ? left : idsOf(one), id = kind === "tale" ? rollTale(S, rnd) : pool[Math.floor(rnd() * pool.length)]; // an uncommon, rare or legendary you don't have yet, until you have them all
     return { kind, single: true, rewards: [], cards: [{ id, isNew: give(S, id), foil: false }], full: justFilled(S) }; }
@@ -95,6 +99,24 @@ function openPack(S, kind, rnd = Math.random) {
 }
 /* Any number of rounds a day. The first one brings the pack, whatever the score, and the best one goes on the board. */
 function endRound(S, score) { const r = S.today.round, d = S.today.d; r.n++; const up = score > r.best; if (up) r.best = S.week.days[d] = score; S.stats.best = Math.max(S.stats.best, score); return up; }
+/* Survival is the daily challenge. Everyone gets the same run that day and a few tries at it. A try is used when its first stage starts. The board counts how far someone got, and every cleared stage is banked at once,
+   so a run can stop between two stages and go on later that day, on any device. Clearing enough stages brings a foil pack once that day, and after midnight the day's top places get one more.
+   n: tries used. s: how far each one got, [stage, score]. run: the try being played, and at: when its current stage began, or 0 between stages. */
+const freshDaily = d => ({ d, n: 0, s: [], best: null, clear: false });
+const dailyOf = S => S.daily && S.daily.d === S.today.d ? S.daily : freshDaily(S.today.d);
+const triesLeft = S => Math.max(0, CONFIG.DAILY.tries - dailyOf(S).n);
+const further = (a, b) => !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); // the stage first, then the score
+const runNow = S => S.run && S.run.d === S.today.d ? S.run : null;
+function startRun(S, id, now) { const D = dailyOf(S); if (D.n >= CONFIG.DAILY.tries) return false; D.n++; D.s[D.n - 1] = null; S.daily = D; S.run = { id, d: D.d, n: D.n, ...carryOf({}), at: now }; return true; }
+function endStage(S, R) { // R: the stage as it was played. Cleared, the run waits for the next one. Anything else ends it. One that ends just after midnight still counts for the day it began
+  const run = S.run, D = S.daily && S.daily.d === run.d ? S.daily : S.dayDue && S.dayDue.d === run.d ? S.dayDue : null; S.run = R.cleared && !R.done ? { id: run.id, d: run.d, n: run.n, ...carryOf(R), lev: R.lev + 1, at: 0 } : null; if (!D) return { up: false, foil: false };
+  const at = [stageOf(R), R.score], up = further(at, D.best), foil = !D.clear && at[0] > CONFIG.DAILY.clear; D.s[run.n - 1] = at; if (up) D.best = at; if (foil) { D.clear = true; S.foilPack = (S.foilPack || 0) + 1; }
+  if (further(at, S.stats.surv)) S.stats.surv = at; return { up, foil };
+}
+/* at: { place, of } on the finished day's Survival board, and clock the same for that day's Shot Clock scores, or null. Someone near the top of both gets CONFIG.DAILY.most foil packs, not two. */
+function settleDay(S, at, clock) {
+  const near = x => x && x.place <= CONFIG.DAILY.top ? x : null, a = near(at), b = near(clock), foil = Math.min(CONFIG.DAILY.most, (a ? 1 : 0) + (b ? 1 : 0)); S.dayLast = { d: S.dayDue.d, survival: a, clock: b, foil, seen: false }; S.dayDue = null; S.foilPack = (S.foilPack || 0) + foil;
+}
 const weekBest = w => Math.max(0, ...Object.values(w.days));
 const boardPacks = place => { const p = place && CONFIG.BOARD.packs.find(p => place <= p.to) || {}; return { packs: p.packs || 0, tale: p.tales || 0, legend: p.legends || 0, rare: p.rares || 0 }; };
 function settleWeek(S, at) { // at: { place, of, score } for the player's highest place, or null
@@ -115,6 +137,9 @@ function tidyName(raw) {
 const idsOf = r => CAST.map(c => c.id + "-" + r);
 const sparesOf = (B, r) => idsOf(r).reduce((s, id) => s + Math.max(0, plainOf(B.cards[id]) - 1), 0);
 const missingOf = (B, r) => idsOf(r).filter(id => !B.cards[id]);
+/* A binder in short, for sharing: which cards of each rarity are in (one 0 or 1 for each city, A to Z), and the smaller counts that stand outside the 120. */
+const binderSum = B => ({ season: B.season, own: RARITIES.map(r => idsOf(r).map(id => B.cards[id] ? 1 : 0).join("")), foils: foilCount(B), tales: storiesOf(B.season).filter(id => B.cards[id]).length + (B.secret ? 1 : 0), taleAll: storiesOf(B.season).length + 1 });
+const fullness = n => n ? Math.max(1, Math.floor(n / CARD_IDS.length * 100)) : 0; // 100 only when it really is full
 const ownedCount = B => CARD_IDS.filter(id => B.cards[id]).length, foilCount = B => FOIL_IDS.filter(id => B.cards[id]?.f).length;
 function spend(B, r, k) { // takes from the tallest pile first, never the last regular copy and never a foil
   while (k--) { const id = idsOf(r).reduce((m, x) => plainOf(B.cards[x]) > plainOf(B.cards[m]) ? x : m); B.cards[id].n--; }

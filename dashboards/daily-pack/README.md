@@ -16,13 +16,24 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   are never spent on exchanges. A swap (10 base, 6 uncommon, 4 rare or 2 legendary
   spares) has a 10% chance of a card one rarity up. For legendaries that's a Storybook card they don't have.
 - **Coming back:** a new foil every 7 days in all, and a 14-day track of days in a row with an uncommon pack on day 4,
-  a rare pack on day 9 and a legendary pack on day 14. Then the track starts again, and a missed day goes back to day 1. In the hoop game, every 10 balls caught in a row pays 5 bonus points, and a miss or a wrong catch starts
+  a rare pack on day 9 and a legendary pack on day 14. Then the track starts again, and a missed day goes back to day 1. In Shot Clock, every 10 balls caught in a row pays 5 bonus points, and a miss or a wrong catch starts
   the count over. Touch screens get a thumb bar under the court, and a pause button holds Keep playing and Start over. A full binder brings the secret sixth Storybook card and gold card backs.
   The secret card is a stained glass window of five cities, a different five each season (`SECRETS` in `src/config.js`, drawn in `src/glass.js`).
-- **Shot Clock:** four 10-second quarters, each faster, with the last five seconds faster still. Every 50 points adds ten seconds of overtime, and each
+- **Shot Clock:** four 10-second quarters, each faster, with the last five seconds faster still. Enough points add ten seconds of overtime, and each
   overtime is faster than the last. Everything but gold falls straight until then. Lights change and the crowd grows
   with each stretch. A ball that isn't caught cleanly bounces off the rim.
-- **Scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly
+- **Points** are dated in `SCORING` (`src/round.js`), so a round always scores by the rules of its own day. From the board that starts
+  January 4, 2027: basket 2, gold 3, rebound 1, and 3, 4 and 2 from the third overtime. A swish (dead center, first touch) adds 2. Swish and rebound
+  points count for the score but not toward overtime, which takes 40 points, then 50, 50, 75 and 5 more each time after that.
+- **Survival** is the daily challenge: 10 stages of 10 balls with no clock, laid out from one seed a day that the Worker makes from its own secret, so
+  everyone gets the same run. Each stage is faster and has a twist (`TWISTS`), and later ones mix two. Three misses in one stage end the run. A miss is a
+  ball that gets past, or a whistle or brick in the net. Three tries a day. The run is saved after each stage and waits until midnight Central, on any device;
+  leaving in the middle of a stage ends the try. The day's board goes by stage, then score, then who got there first. Guests play practice runs.
+- **Foil packs:** one for clearing stage 2 of the day's run, and one for the top 3 of Survival and of Shot Clock each day, at most one of those a day per player
+  (`DAILY` in `src/config.js`). A player with all 60 foils gets an uncommon card instead.
+- **Try Monday's points early:** `?practice` on the game's address plays Shot Clock with the January 4 points. Nothing is sent or saved.
+- **Totals:** `totals` counts rounds, seconds and points per day, by how far they got. No player ids.
+- **Shot Clock scores:** any number of rounds a day. The first brings a pack; the best one of the day goes on the weekly
   board, so a player has seven scores a week at most and nothing is added up. The page sends the moves, and the
   Worker replays the round and works out the score itself. Packs go by each player's highest place, once: 3 bonus packs
   and a Storybook pack for 1st, 2 bonus and a legendary for 2nd and 3rd, 1 bonus and a rare for 4th to 10th, and 1 bonus
@@ -33,7 +44,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
 - **Seasons** are stored as `2027-Q1` and shown as `Q1 2027`.
 - **Gifts:** anyone whose subscription id is in the `admins` table sees a Gift packs box and can send packs to one
   player or to everyone with a binder. The table is only changed by hand, and the Worker checks it on every gift.
-- **Sharing:** a finished Shot Clock round and any card in the binder have a Share button: Post on X, the phone's own share sheet, Save picture and Copy link.
+- **Sharing:** a finished round of either mode, the binder and any card in it have a Share button: Post on X, the phone's own share sheet, Save picture and Copy link.
   Each share is a row in `shares` with a random code. `/s/<code>` is its public page and `/s/<code>.png` its picture, 1200 x 600, drawn in the Worker
   from `src/share.js` with the real card art. The score, streak and overtimes come from the Worker's own replay, and a card has to be in the reader's binder.
   The link, page and picture show the leaderboard name and nothing else: the subscription id never leaves the database. A reset name changes on old links too.
@@ -66,6 +77,7 @@ node test/rules.mjs
 node test/server.mjs        # Node 22 or newer
 node test/pictures.mjs /tmp   # a few share pictures as PNGs
 node test/simulate.mjs      # how long a binder takes to fill
+node test/bots.mjs          # players of four skill levels; add survival or a date
 ```
 
 `worker/public/index.html` and `worker/worker.mjs` are built files. Don't edit them by hand.
@@ -74,12 +86,12 @@ node test/simulate.mjs      # how long a binder takes to fill
 
 ```powershell
 cd dashboards\daily-pack\worker
-npx wrangler d1 execute tome-daily-pack --remote -y --file migrations/0002_shares.sql   # once, before the first deploy with sharing. Safe to run again
+npx wrangler d1 execute tome-daily-pack --remote -y --file migrations/0003_survival.sql   # once, before the first deploy with Survival. Safe to run again
 npx wrangler deploy
 npx wrangler secret put TOME_INTERNAL_TOKEN   # same value as the other Workers
 ```
 
 If that value isn't at hand, set `BEEHIIV_API_KEY` instead and the Worker asks Beehiiv itself.
-The D1 database and its tables already exist (`worker/migrations/0001_binders.sql`, then `0002_shares.sql` for sharing).
+The D1 database and its tables already exist (`worker/migrations/0001_binders.sql`, `0002_shares.sql` for sharing and `0003_survival.sql` for Survival).
 `worker/index.mjs` is the Worker's entry. What's in `worker/share/`, and its licenses, is in `worker/share/LICENSES.md`.
 Fonts: Titan One and Fredoka, both under the SIL Open Font License.
