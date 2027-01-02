@@ -799,15 +799,17 @@ const BOARD_SQL = `WITH t AS (SELECT sub_id, day, score, 0 AS stage, RANK() OVER
   SELECT t.sub_id, t.day, t.score, t.stage, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, t.day, nicks.nick LIMIT 80`;
 /* Survival's board is for one day: the stage reached, then the balls caught, then whoever got there first. */
 const DAY_SQL = BOARD_SQL.replace("0 AS stage", "stage").replace("ORDER BY score DESC", "ORDER BY stage DESC, score DESC, at, sub_id").replace("FROM rounds WHERE week", "FROM survival WHERE day");
-async function boardFor(env, key, sub, daily) { // key: the week, or the day for Survival
-  const { results } = await env.DB.prepare(daily ? DAY_SQL : BOARD_SQL).bind(key, CONFIG.BOARD.show, sub || "").all();
-  const row = r => ({ place: r.place, name: r.nick || "New reader", day: r.day, score: r.score, ...(daily && { stage: r.stage }), me: !!sub && r.sub_id === sub }); // never sends anyone's id
+/* The Top score board for one day. Each player has one row a day, their best. */
+const TODAY_SQL = BOARD_SQL.replace("FROM rounds WHERE week", "FROM rounds WHERE day");
+async function boardFor(env, key, sub, daily) { // key: the week, or the day. daily: true for Survival, "clock" for one day of Top score mode
+  const { results } = await env.DB.prepare(daily === "clock" ? TODAY_SQL : daily ? DAY_SQL : BOARD_SQL).bind(key, CONFIG.BOARD.show, sub || "").all();
+  const row = r => ({ place: r.place, name: r.nick || "New reader", day: r.day, score: r.score, ...(daily === true && { stage: r.stage }), me: !!sub && r.sub_id === sub }); // never sends anyone's id
   return { [daily ? "day" : "week"]: key, of: results.length ? results[0].n : 0, top: results.filter(r => r.place <= CONFIG.BOARD.show).slice(0, 50).map(row), mine: results.filter(r => r.sub_id === sub).map(row) };
 }
 /* One day's Shot Clock scores: the top places, and this player's. Equal scores share a place. */
 async function clockDay(env, day, sub) { const { results } = await env.DB.prepare("WITH t AS (SELECT sub_id, score, RANK() OVER (ORDER BY score DESC) AS place, COUNT(*) OVER () AS n FROM rounds WHERE day = ?1) SELECT t.sub_id, t.score, t.place, t.n, nicks.nick FROM t LEFT JOIN nicks ON nicks.sub_id = t.sub_id WHERE t.place <= ?2 OR t.sub_id = ?3 ORDER BY t.place, nicks.nick LIMIT 20").bind(day, CONFIG.DAILY.top, sub || "").all();
   const me = results.find(r => r.sub_id === sub); return { top: results.filter(r => r.place <= CONFIG.DAILY.top).slice(0, 6).map(r => ({ place: r.place, name: r.nick || "New reader", score: r.score, me: !!sub && r.sub_id === sub })), mine: me ? { place: me.place, of: me.n } : null }; }
-const boards = async (env, day, sub) => ({ board: { ...await boardFor(env, weekOf(day), sub), ...(day >= CONFIG.DAILY.clockFrom && { today: (await clockDay(env, day, sub)).top }) }, survival: await quietly("survival board:", () => boardFor(env, day, sub, true)) });
+const boards = async (env, day, sub) => ({ board: { ...await boardFor(env, weekOf(day), sub), ...(survivalOpen(day) && { today: await boardFor(env, day, sub, "clock") }) }, survival: await quietly("survival board:", () => boardFor(env, day, sub, true)) });
 const keepBest = (env, sub, day, score) => env.DB.prepare("INSERT INTO rounds (sub_id, day, week, score) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(sub_id, day) DO UPDATE SET score = MAX(score, excluded.score)").bind(sub, day, weekOf(day), score).run();
 /* Daily totals, so the games can be tuned from real play: how many rounds ended at each stage or overtime, and how long they took. No player ids. */
 const tally = (env, day, kind, step, R) => env.DB.prepare("INSERT INTO totals (day, kind, step, rounds, seconds, points) VALUES (?1, ?2, ?3, 1, ?4, ?5) ON CONFLICT(day, kind, step) DO UPDATE SET rounds = rounds + 1, seconds = seconds + excluded.seconds, points = points + excluded.points").bind(day, kind, step, Math.round(R.t / HOOP.tps), R.score).run();

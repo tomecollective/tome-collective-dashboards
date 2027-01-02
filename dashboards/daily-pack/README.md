@@ -31,6 +31,7 @@ quarter and play a short hoop game. Unlisted test version: the page asks search 
   ball that gets past, or a whistle or brick in the net. Three tries a day. The run is saved after each stage and waits until midnight Central, on any device;
   leaving in the middle of a stage ends the try. The day's board goes by stage, then balls caught (the `score` column), then who got there first. Guests play practice runs.
   Raise `SURVIVAL.v` in `src/round.js` with any change that a run under way can't survive: that day starts over for everyone, and foils already earned stay.
+- **Leaderboards:** Top score mode switches between today and this week (from `DAILY.from`), and Survival has only the day's.
 - **Foil packs:** one for clearing stage 1 of the day's run, and one for the top 3 of each mode each day, at most one of those a day per player
   (`DAILY` in `src/config.js`). A player with all 60 foils gets an uncommon card instead.
 - **Try Monday's points early:** `?practice` on the game's address plays Shot Clock with the January 4 points. Nothing is sent or saved.
