@@ -293,7 +293,6 @@ function paysFor(R, i) { const s = R.s, p = s.late && R.mode === "clock" && over
    There are no points here: R.score is simply how many balls were caught, and the board goes by the stage first. cross: how many balls of a stage cut across the court on their way down.
    fall: ticks to reach the rim. gap: ticks between balls. rest: the pause for the title card. small: how big the mini bucket and its balls are. v: goes up whenever a change here means a run under way can't go on. */
 const SURVIVAL = { v: 3, stages: 10, balls: 20, cross: 4, misses: 3, fall: 165, gap: 84, rest: 80, small: .7, longest: 60 * 90 };
-const TWISTS = { speed: "Speed", hazards: "Obstacles", small: "Mini bucket", walls: "Bank shots", bounce: "Bouncing balls" };
 /* Easy, medium and hard stages mix, so a hard one is followed by a breather and the last is the toughest. PACES: how slow each twist, or pair, runs at each level. 1 is the times in SURVIVAL, and less is faster.
    They were set by playing thousands of stages with a casual and a good player: out of 100 tries at 3 misses, the good one clears about 98 easy stages, 95 medium, 75 hard and 40 very hard ones. */
 const LEVELS = [0, 0, 1, 0, 1, 2, 0, 1, 2, 3], levelOf = L => LEVELS[L] ?? 3;
@@ -335,7 +334,6 @@ function twistsOf(seed, L) { // L counts from 0, and the day's seed picks. No pa
   const late = ["speed+bounce", "small+bounce", "speed+small", "speed+walls", "small+walls"], dodge = shuffled(["speed+hazards", "hazards+small", "hazards+bounce"], die(seed, 3)), end = shuffled([...late, dodge[1], dodge[2]], die(seed, 4));
   return { 7: dodge[0], 8: end[0], 9: end[1] }[L].split("+");
 }
-const stageName = tw => tw.length ? tw.map((k, i) => i ? TWISTS[k].toLowerCase() : TWISTS[k]).join(" and ") : "Warm up";
 const canReach = (dx, dt, size, push) => dx <= HOOP.clean * size * 1.5 + HOOP.speed / HOOP.tps * dt * push; // from one landing place to the next
 /* A bouncing stage: soft pads hang in the court, and balls bounce off them, off the walls and off each other. Only + - * and / here, so every browser and the server get the same paths.
    Places are in court widths, and a height counts TALL times that, about the shape of the court on a phone. */
