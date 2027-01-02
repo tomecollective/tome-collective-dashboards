@@ -79,8 +79,12 @@ export const CARRYOVER = {
 // Dec 31: "can we use those claim links again? but make it clear"). These are the nine
 // Moments held back from Issue 100. Each opens at midnight Central on its new date through
 // its "R-" link (id "R-93-C"), and the old link stays closed. The claim row is still keyed on
-// the original id, so a Moment can only be claimed once, and the one-per-reader limit
-// counts under the new issue.
+// the original id, so a Moment can only be claimed once. Readers can claim one daily Moment
+// per Central calendar day, and claims from earlier days or issues don't count against it.
+//
+// 99-A is the one Rare here. It opened with Issue 100 and nobody claimed it, so from Jan 2
+// it is a daily Moment that anyone can claim (David, Jan 2: "it's fair game for anyone per
+// day"). It keeps the same R- link.
 export const DAILY = {
   '93-C': { issue: 102, date: '2026-12-31', label: 'Scottie Barnes, #2375/4000' },
   '92-C': { issue: 102, date: '2026-12-31', label: 'Tyler Herro, #2223/4000' },
@@ -93,4 +97,5 @@ export const DAILY = {
   '99-B': { issue: 104, date: '2027-01-02', label: 'Jalen Duren, #1186/4000' },
   '98-B': { issue: 104, date: '2027-01-02', label: 'Jeremiah Fears, #1992/4000' },
   '95-B': { issue: 104, date: '2027-01-02', label: 'Marina Mabrey, #3305/4000' },
+  '99-A': { issue: 104, date: '2027-01-02', label: 'Brandon Miller, #184/249' },
 };

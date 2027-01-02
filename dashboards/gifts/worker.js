@@ -80,7 +80,7 @@ const canCarry = (env, m) => inCarryRange(m) && carryIds(env).has(m.id);
 function carryView(m) {
   return { ...m, linkId: `R-${m.id}`, issue: CARRYOVER.issue, date: CARRYOVER.date, carry: true, fromIssue: m.issue };
 }
-// One of the Commons named in the newsletter: same claim row, but opened by its R- link
+// One of the daily Moments in the newsletter (see DAILY): same claim row, but opened by its R- link
 // under a new issue and date (see DAILY in moments.js). carry marks it as a second link, so
 // the closed state of the old link doesn't apply to it.
 const isDaily = m => !!m && Object.hasOwn(DAILY, m.id);
@@ -138,16 +138,23 @@ function describe(m, env, withPlayer) {
   const tier = m.tier === 'Test' ? 'Test Moment' : `${m.tier} Moment`;
   return who ? `${tier}: ${who}` : tier;
 }
-function limitScope(env, m) {
+// Today's date in Central time, YYYY-MM-DD.
+const centralDate = now => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(now));
+// Daily Moments share one limit per Central calendar day, whatever issue they came from,
+// so a link that stays open is fair game again the next day. The Issue 91 to 100 links
+// still count per issue.
+function limitScope(env, m, now = Date.now()) {
   const mode = String(env.LIMIT_SCOPE || 'issue').toLowerCase();
   if (m.id === 'TEST' || mode === 'none') return null;
-  return mode === 'run' ? 'run' : `issue:${m.issue}`;
+  if (mode === 'run') return 'run';
+  return m.daily ? `day:${centralDate(now)}` : `issue:${m.issue}`;
 }
 function limitSentence(env, m) {
   const scope = limitScope(env, m);
   if (!scope) return '';
-  return scope === 'run'
-    ? 'Each reader can claim one Moment during the countdown.'
+  if (scope === 'run') return 'Each reader can claim one Moment during the countdown.';
+  return m.daily
+    ? 'Each reader can claim one Moment per day.'
     : `Each reader can claim one Moment from Issue ${m.issue}.`;
 }
 
@@ -376,7 +383,7 @@ async function adminRows(env, origin) {
       daily: isDaily(m) ? { ...DAILY[m.id], link: `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` } : null,
       issue100_link: canCarry(env, m) && !isDaily(m) ? `${origin}/g/${await slugFor(env, `R-${m.id}`)}?sid={{api_subscription_id}}` : null,
       claimed_in_issue: c ? c.issue : null,
-      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : (movedAway(env, m, now) ? 'moved' : heldBack(env, m, now) ? (isDaily(m) && now >= opensAt(DAILY[m.id]) ? 'open' : 'held') : 'open'),
+      status: c ? (c.gifted_at ? 'gifted' : 'claimed') : (isDaily(m) && now >= opensAt(DAILY[m.id]) ? 'open' : movedAway(env, m, now) ? 'moved' : heldBack(env, m, now) ? 'held' : 'open'),
       username: c ? c.username : null, sub_id: c ? c.sub_id : null,
       claimed_at: c ? c.claimed_at : null, gifted_at: c ? c.gifted_at : null, notified: c ? !!c.notified : null,
     });

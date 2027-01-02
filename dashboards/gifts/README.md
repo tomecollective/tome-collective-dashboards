@@ -29,8 +29,9 @@ No dollar values anywhere.
 - **Subscribers only**: the `sid` must be an active Beehiiv subscription. A link opened
   from the web version, a test send with an unrendered merge tag, or no `sid` gets
   "open this from your email" plus the subscribe link.
-- **One Moment per reader per issue** (`LIMIT_SCOPE = "issue"`), checked by subscription id
-  and by username. Set `LIMIT_SCOPE` to `run` for one per reader across the countdown, or
+- **One Moment per reader per issue** (`LIMIT_SCOPE = "issue"`) for the Issue 91 to 100 links,
+  and **one per reader per Central calendar day** for the `DAILY` Moments, checked by
+  subscription id and by username. Set `LIMIT_SCOPE` to `run` for one per reader across the countdown, or
   `none` for no limit. The `TEST` Moment never counts.
 - **Opens at 12:00 a.m. Central** on its issue date (see `moments.js`); before that the
   link says "opens with Issue N on …". Links stop working after `GIFTS_CLOSE_DATE`.
@@ -57,7 +58,7 @@ Dec 28** (`GIFTS_CARRYOVER_CUTOFF`) moves to Issue 100:
 - The admin page lists every Issue 100 carryover link at the bottom, in one box to copy.
   Player names still come from `GIFT_LABELS` under the original id, so no secret changes.
 
-## Three Commons a day (Issues 102 to 104)
+## Daily Moments (Issues 102 to 104)
 
 The nine held Moments are given away three a day from Dec 31 to Jan 2, named with their serial
 numbers in the Fast Break section of Tome Sports. `DAILY` in `moments.js` sets each one's new
@@ -66,7 +67,11 @@ issue, date and label.
 - Each opens at 12:00 a.m. Central on its new date through its `/g/r-…` link. Its old link stays closed.
 - The page names the player and serial instead of saying "You found".
 - The claim row is still keyed on the original id (`93-C`), stored with the new issue number,
-  and the limit is one per reader per new issue.
+  and the limit is one daily Moment per reader per Central calendar day (scope `day:2027-01-02`).
+  Claims from earlier days or issues don't count against it, and a link still open the next
+  day works under that day's limit.
+- `99-A`, the one Rare here, went unclaimed in Issue 100. From Jan 2 it is a daily Moment any
+  reader can claim, on the same `/g/r-99-a-…` link it had in Issue 100.
 - The admin page shows each new link under the old one. Links close on `GIFTS_CLOSE_DATE`.
 
 ## Claim links
