@@ -14,14 +14,14 @@ const SCORING = [
 ];
 const scoringFor = day => day === undefined ? SCORING.at(-1) : SCORING.filter(s => s.from <= day).at(-1);
 function paysFor(R, i) { const s = R.s, p = s.late && R.mode === "clock" && overtimeNo(R) >= s.late.ot ? s.late : s; return i.hop && p.board ? p.board : i.k === "gold" ? p.gold : p.basket; }
-/* Survival: 10 stages of 20 balls with no clock. Miss 3 in one stage and the run is over; a new stage starts the count again. Each stage is played, and checked, by itself, so a run can stop between two and go on later. Clearing the last one finishes the run. A whistle or a brick in the net is a miss too, and ice only freezes the hoop.
-   Stage 1 is plain. Then come one bounce pad, first slow and then fast, a faster pace and the mini bucket. Balls bank off the walls at stage 6, obstacles start at stage 7, and bounce stages have two pads from stage 9. How hard each one is comes from LEVELS, and the day's seed decides which twists fill it.
+/* Survival: stages with no clock. Make 20 to clear one. Miss 3 in one stage and the run is over, so a stage is 22 balls at most; a new stage starts the count again. Each stage is played, and checked, by itself, so a run can stop between two and go on later. A whistle or a brick in the net is a miss too, and ice only freezes the hoop.
+   Stage 1 is plain. Then come one bounce pad, first slow and then fast, a faster pace and the mini bucket. Balls bank off the walls at stage 6, obstacles start at stage 7, and bounce stages have two pads from stage 9. After 10 the same climb starts over, faster each time, with new twists from the seed. Every 10th stage is the toughest, under red lights on a shaking court. How hard each one is comes from LEVELS, and the day's seed decides which twists fill it.
    There are no points here: R.score is simply how many balls were caught, and the board goes by the stage first. cross: how many balls of a stage cut across the court on their way down.
    fall: ticks to reach the rim. gap: ticks between balls. rest: the pause for the title card. small: how big the mini bucket and its balls are. v: goes up whenever a change here means a run under way can't go on. */
-const SURVIVAL = { v: 3, stages: 10, balls: 20, cross: 4, misses: 3, fall: 165, gap: 84, rest: 80, small: .7, longest: 60 * 90 };
-/* Easy, medium and hard stages mix, so a hard one is followed by a breather and the last is the toughest. PACES: how slow each twist, or pair, runs at each level. 1 is the times in SURVIVAL, and less is faster.
+const SURVIVAL = { v: 4, stages: 99, makes: 20, balls: 22, again: .86, cross: 4, misses: 3, fall: 165, gap: 84, rest: 80, small: .7, longest: 60 * 90 };
+/* Easy, medium and hard stages mix, so a hard one is followed by a breather and every 10th is the toughest. PACES: how slow each twist, or pair, runs at each level. 1 is the times in SURVIVAL, and less is faster.
    They were set by playing thousands of stages with a casual and a good player: out of 100 tries at 3 misses, the good one clears about 98 easy stages, 95 medium, 75 hard and 40 very hard ones. */
-const LEVELS = [0, 0, 1, 0, 1, 2, 0, 1, 2, 3], levelOf = L => LEVELS[L] ?? 3;
+const LEVELS = [0, 0, 1, 0, 1, 2, 0, 1, 2, 3], levelOf = L => LEVELS[L % 10];
 const PACES = { "": [1.05], walls: [, , .64], "speed+walls": [, , .7, .6], "small+walls": [, , .9, .78], hazards: [1.05], bounce: [1.1], speed: [, .95], small: [, 1.15], "speed+hazards": [1.1, .92, .77, .63], "speed+bounce": [1.2, 1, .8, .58], "hazards+bounce": [, 1.05, .8, .58], "speed+small": [, 1.25, 1.05, .87], "hazards+small": [, 1.15, .92, .75], "small+bounce": [, 1.3, 1.05, .84] };
 const paceOf = (tw, lv) => PACES[tw.join("+")][lv];
 /* The pace of each stretch: ticks to fall, ticks between drops, then the share of whistles, bricks and ice. The fifth one is the last five seconds, and overtimes speed up from there.
@@ -29,10 +29,11 @@ const paceOf = (tw, lv) => PACES[tw.join("+")][lv];
 const PACE = [[142, 52, .14, 0, 0], [120, 45, .13, .08, 0], [101, 38, .12, .11, .06], [86, 32, .13, .14, .08], [68, 27, .14, .16, .09]];
 const LAST = HOOP.quarter * HOOP.quarters * HOOP.tps; // when the fourth quarter ends
 const LONGEST = HOOP.tps * 240;
-/* Survival has no quarters, so each stage stands in for one, and from the fifth each counts as an overtime. The crowd, the lights and the music follow along. */
-const overtimeNo = R => R.mode === "survival" ? Math.max(0, R.lev - 3) : R.t < LAST ? 0 : 1 + Math.floor((R.t - LAST) / (HOOP.more * HOOP.tps));
-const quarterOf4 = R => R.mode === "survival" ? Math.min(5, 1 + R.lev) : R.t >= LAST ? 5 : 1 + Math.floor(R.t / (HOOP.quarter * HOOP.tps)); // 5 = overtime
-const paceNo = R => R.mode === "survival" ? Math.min(4, R.lev) : R.t >= LAST - HOOP.rush * HOOP.tps ? 4 : quarterOf4(R) - 1;
+/* Survival has no quarters, so its lights, crowd and music build up over ten stages, and only every 10th gets the red lights, the shaking and the overtime music. */
+const redStage = R => R.lev % 10 === 9;
+const overtimeNo = R => R.mode === "survival" ? redStage(R) ? 6 : 0 : R.t < LAST ? 0 : 1 + Math.floor((R.t - LAST) / (HOOP.more * HOOP.tps));
+const quarterOf4 = R => R.mode === "survival" ? redStage(R) ? 5 : 1 + Math.floor(R.lev % 10 / 2) : R.t >= LAST ? 5 : 1 + Math.floor(R.t / (HOOP.quarter * HOOP.tps)); // 5 = overtime
+const paceNo = R => R.mode === "survival" ? redStage(R) ? 4 : Math.floor(R.lev % 10 / 2.5) : R.t >= LAST - HOOP.rush * HOOP.tps ? 4 : quarterOf4(R) - 1;
 const seedNo = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 function dice(R) { R.r = R.r + 0x6D2B79F5 | 0; let t = Math.imul(R.r ^ R.r >>> 15, 1 | R.r); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
 const newRound = (seed, day, mode, from) => { // from: where a Survival run stands, the stage and what came before it
@@ -55,9 +56,9 @@ function drop(R) {
 /* ---------- Survival's stages. Each one is laid out from the seed and its number before the first ball falls, so everyone who plays that seed gets exactly the same one. ---------- */
 const die = (seed, n) => ({ r: Math.imul((seed ^ Math.imul(n + 1, 0x9E3779B1)) >>> 0, 0x85EBCA6B) ^ (seed >>> 13) });
 const shuffled = (a, d) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(dice(d) * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-function twistsOf(seed, L) { // L counts from 0, and the day's seed picks. No pair comes twice in a run
-  const mid = shuffled(["speed", "small"], die(seed, 1)); if (L < 5) return [[], ["bounce"], [mid[0]], ["speed", "bounce"], [mid[1]]][L]; if (L < 7) return [["walls"], ["hazards"]][L - 5];
-  const late = ["speed+bounce", "small+bounce", "speed+small", "speed+walls", "small+walls"], dodge = shuffled(["speed+hazards", "hazards+small", "hazards+bounce"], die(seed, 3)), end = shuffled([...late, dodge[1], dodge[2]], die(seed, 4));
+function twistsOf(seed, L) { // L counts from 0, and the day's seed picks. No pair comes twice in ten stages
+  const n = Math.floor(L / 10) * 10, mid = shuffled(["speed", "small"], die(seed, 1 + n)); L -= n; if (L < 5) return [[], ["bounce"], [mid[0]], ["speed", "bounce"], [mid[1]]][L]; if (L < 7) return [["walls"], ["hazards"]][L - 5];
+  const late = ["speed+bounce", "small+bounce", "speed+small", "speed+walls", "small+walls"], dodge = shuffled(["speed+hazards", "hazards+small", "hazards+bounce"], die(seed, 3 + n)), end = shuffled([...late, dodge[1], dodge[2]], die(seed, 4 + n));
   return { 7: dodge[0], 8: end[0], 9: end[1] }[L].split("+");
 }
 const canReach = (dx, dt, size, push) => dx <= HOOP.clean * size * 1.5 + HOOP.speed / HOOP.tps * dt * push; // from one landing place to the next
@@ -75,8 +76,8 @@ function fly(balls, pads, longest, size = 1) { // the path of every ball, or nul
   return null;
 }
 function layStage(seed, L) {
-  const V = SURVIVAL, tw = twistsOf(seed, L), lv = levelOf(L), d = die(seed, 100 + L), has = k => tw.includes(k), size = has("small") ? V.small : 1; const pace = paceOf(tw, lv); let fall = V.fall * pace, gap = V.gap * pace;
-  if (has("speed")) { fall *= .68; gap *= .88; } if (has("bounce")) gap *= 1.2; const push = Math.min(1, .5 + .04 * L); // how much of the hoop's speed a stage may ask for
+  const V = SURVIVAL, tw = twistsOf(seed, L), lv = levelOf(L), d = die(seed, 100 + L), has = k => tw.includes(k), size = has("small") ? V.small : 1; let pace = paceOf(tw, lv); for (let n = L; n > 9; n -= 10) pace = Math.max(.3, pace * V.again); let fall = V.fall * pace, gap = V.gap * pace;
+  if (has("speed")) { fall *= .68; gap *= .88; } if (has("bounce")) gap *= 1.2; const push = Math.min(.9, .5 + .04 * L); // how much of the hoop's speed a stage may ask for
   const fair = all => { const s = [...all].sort((a, b) => a.land - b.land); return s.every((a, i) => !i || (a.land - s[i - 1].land >= Math.min(12, gap * .6) && canReach(Math.abs(a.lx - s[i - 1].lx), a.land - s[i - 1].land, size, push))); };
   let set = [], pads = [], at = 0;
   if (has("bounce")) { const x = .24 + dice(d) * .2, low = dice(d) < .5, one = L < 8; pads = one ? [{ x: .32 + dice(d) * .36, y: .46 }] : [{ x, y: low ? .55 : .38 }, { x: x + .3 + dice(d) * .14, y: low ? .38 : .55 }]; let keep = [];
@@ -98,10 +99,11 @@ function layStage(seed, L) {
   for (const i of set) i.a = dice(d) * 6 - 3; return { tw, size, pads, set: set.sort((a, b) => a.at - b.at || a.lx - b.lx) };
 }
 function startStage(R, L) { const P = layStage(R.seed, L); R.lev = L; R.miss = 0; R.tw = P.tw; R.size = P.size; R.pads = P.pads; R.plan = P.set; R.from = R.t + SURVIVAL.rest; R.balls = []; R.cold = 0; R.ev.push({ k: "stage", n: L + 1, tw: P.tw }); }
-function stepStage(R) { // drops whatever is due, and ends the stage once every ball is caught or missed
+function stepStage(R) { // drops whatever is due
   while (R.plan.length && R.t >= R.from + R.plan[0].at) { const i = R.plan.shift(); R.items.push({ ...i, t0: R.t, hop: 0, no: R.lev * 50 + R.plan.length }); }
-  if (!R.plan.length && R.balls.length >= SURVIVAL.balls && R.items.every(i => i.done)) { R.cleared = R.over = true; R.done = R.lev + 1 >= SURVIVAL.stages; R.ev.push({ k: "cleared", n: R.lev + 1, done: R.done }); }
 }
+const makesOf = R => (R.balls || []).filter(Boolean).length;
+function clearStage(R) { R.cleared = R.over = true; R.done = R.lev + 1 >= SURVIVAL.stages; R.ev.push({ k: "cleared", n: R.lev + 1, done: R.done }); }
 function strike(R, x, k) { R.miss++; R.ev.push({ k: "strike", n: R.miss, x, from: k }); if (R.miss >= SURVIVAL.misses) R.over = true; }
 function bounce(R, i, off) { // off the rim, up, and down again on the side it hit
   if (R.mode === "survival") { R.r = die(R.seed, 1e5 + i.no * 4 + i.hop).r; i.path = null; } // the same ball off the same side always bounces the same way
@@ -115,7 +117,7 @@ function stepRound(R, want) { // one sixtieth of a second
     if (!good(i)) { i.done = true; if (d >= HOOP.clean * R.size) continue; i.hit = true; const c = live ? 0 : Math.min(R.score, HOOP.cost[i.k]), was = R.streak; R.score -= c; R.streak = 0; if (i.k === "ice") R.cold = HOOP.freeze; R.ev.push({ k: i.k, x: i.lx, pts: -c, bad: true, was }); if (live && i.k !== "ice") strike(R, i.lx, i.k); continue; }
     if (d >= HOOP.clean * R.size && d < HOOP.rim * R.size && i.hop < HOOP.hops) { bounce(R, i, off); continue; }
     i.done = true; if (d >= HOOP.clean * R.size) { R.ev.push({ k: "miss", x: i.lx, was: R.streak }); R.streak = 0; if (live) { R.balls.push(0); strike(R, i.lx, "miss"); } continue; }
-    const swish = !i.hop && d < R.s.swish * R.size, more = swish && !live ? R.s.extra : 0, pts = live ? 1 : paysFor(R, i) + more; R.extra += more + (i.hop && R.s.board ? pts : 0); i.hit = true; if (live) R.balls.push(swish ? 2 : 1); R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0, ...(swish && { swish }) });
+    const swish = !i.hop && d < R.s.swish * R.size, more = swish && !live ? R.s.extra : 0, pts = live ? 1 : paysFor(R, i) + more; R.extra += more + (i.hop && R.s.board ? pts : 0); i.hit = true; if (live) R.balls.push(swish ? 2 : 1); R.score += pts; R.caught++; if (i.hop) R.boards++; R.streak++; R.top = Math.max(R.top, R.streak); R.ev.push({ k: i.k, x: i.lx, pts, back: i.hop > 0, ...(swish && { swish }) }); if (live && makesOf(R) >= SURVIVAL.makes) clearStage(R);
     if (!live && R.streak % HOOP.run === 0) { R.score += HOOP.runPays; R.runs++; R.ev.push({ k: "run", n: R.streak, pts: HOOP.runPays }); }
     if (!live && R.score - R.extra >= R.mark) { R.ot++; R.cost = R.s.need(R.ot); R.mark += R.cost; R.end += HOOP.more * HOOP.tps; R.ev.push({ k: "time" }); } }
   R.items = R.items.filter(i => !i.hit && R.t - i.t0 < i.T * 1.3);
